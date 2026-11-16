@@ -888,3 +888,8 @@ label.field, .field { display: grid; gap: 6px; font-size: 14px; color: var(--mut
 .history-step:hover { background: var(--mint-soft); }
 .history-step.now { font-weight: 800; background: var(--mint-soft); }
 .history-step.undone { color: var(--muted); }
+
+/* a customer's design options under a field (features the author opened) */
+.field-more { border-top: 1px dashed var(--line, #ddd); padding-top: 6px; }
+.field-more > summary { cursor: pointer; font-size: 14px; color: var(--muted, #555); list-style: revert; }
+.field-more[open] > summary { color: inherit; font-weight: 600; }

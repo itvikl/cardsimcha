@@ -3,7 +3,7 @@
  *   npm run test:canvas
  */
 import assert from 'node:assert/strict';
-import { applyEdits, emptyDoc, FIELD_LOCKS, findElement, LOCKED, moveInLayer, moveTo, validateDoc, validateTextLook } from '../src/lib/canvas';
+import { applyEdits, emptyDoc, features, FIELD_LOCKS, findElement, LOCKED, moveInLayer, moveTo, OPEN, validateDoc, validateTextLook } from '../src/lib/canvas';
 import { migrateV1, toV2, type CanvasDocV1 } from '../src/lib/canvas-v1';
 import { DIVIDERS, newDivider } from '../src/lib/elements';
 import type { CanvasDoc, ImageElement, TextElement } from '../src/lib/types';
@@ -315,6 +315,74 @@ test('migrateV1: the business-ads tool fields map onto v2', () => {
   const p = findElement(out, 'p')!.el as ImageElement;
   assert.equal(p.mask, 'arch');
   assert.deepEqual(p.crop, { zoom: 2, x: 0, y: 0.5 });
+});
+
+test('locks.extra: a list keeps known features in order; junk is refused; all turns the four switches on', () => {
+  const d = clone(doc);
+  text(d, 'groom').locks = { ...FIELD_LOCKS, extra: ['arc', 'font'] };
+  assert.deepEqual(text(validateDoc(d)!, 'groom').locks.extra, ['font', 'arc']);
+  text(d, 'groom').locks = { ...FIELD_LOCKS, extra: [] };
+  assert.equal('extra' in text(validateDoc(d)!, 'groom').locks, false);
+  (text(d, 'groom').locks as unknown as { extra: unknown }).extra = ['hack'];
+  assert.equal(validateDoc(d), null);
+  text(d, 'title').locks = { ...LOCKED, extra: 'all' };
+  text(d, 'groom').locks = FIELD_LOCKS;
+  assert.deepEqual(text(validateDoc(d)!, 'title').locks, OPEN);
+  assert.deepEqual(features(text(d, 'title')), ['font', 'size', 'arc', 'align', 'spacing', 'effects']);
+  // a text has no crop: a feature of another kind opens nothing
+  assert.deepEqual(features({ type: 'text', locks: { ...LOCKED, extra: ['crop'] } }), []);
+});
+
+test('customer: an opened arc and font change; size, still closed, does not', () => {
+  const d = clone(doc);
+  text(d, 'groom').locks = { ...FIELD_LOCKS, extra: ['arc', 'font'] };
+  const inc = clone(d);
+  Object.assign(text(inc, 'groom'), { arc: 40, shadow: true });
+  Object.assign(text(inc, 'groom').font, { family: 'Arial', weight: 400, size_pt: 99 });
+  const once = applyEdits(d, inc, 'customer', assets)!;
+  const g = text(once, 'groom');
+  assert.equal(g.arc, 40);
+  assert.deepEqual([g.font.family, g.font.weight, g.font.size_pt], ['Arial', 400, 20]);
+  assert.equal(g.shadow, undefined);
+  // straightening it again: the arc is left out of what is sent
+  const back = clone(inc);
+  delete text(back, 'groom').arc;
+  assert.equal(text(applyEdits(once, back, 'customer', assets)!, 'groom').arc, undefined);
+  // an arc out of range is ignored, the rest still applies
+  const bad = clone(inc);
+  text(bad, 'groom').arc = 500;
+  const b = text(applyEdits(d, bad, 'customer', assets)!, 'groom');
+  assert.equal(b.arc, undefined);
+  assert.equal(b.font.family, 'Arial');
+});
+
+test('customer: an element opened entirely changes like the author does, but not its rules', () => {
+  const d = clone(doc);
+  text(d, 'title').locks = OPEN;
+  text(d, 'title').field = { label: 'כותרת' };
+  const inc = clone(d);
+  const t = text(inc, 'title');
+  Object.assign(t, { text: 'בר מצווה', arc: -30, align: 'right', foil: 'gold', fit: 'shrink', x_mm: 5, part: 'header', group: 'g1' });
+  Object.assign(t.font, { family: 'Arial', size_pt: 44, letter_spacing: 2 });
+  t.locks = LOCKED;
+  t.field = { label: 'פריצה', variable: 'x' };
+  const o = text(applyEdits(d, inc, 'customer', assets)!, 'title');
+  assert.deepEqual([o.text, o.arc, o.align, o.foil, o.fit, o.x_mm], ['בר מצווה', -30, 'right', 'gold', 'shrink', 5]);
+  assert.deepEqual([o.font.family, o.font.size_pt, o.font.letter_spacing], ['Arial', 44, 2]);
+  assert.deepEqual(o.locks, OPEN);
+  assert.deepEqual(o.field, { label: 'כותרת' });
+  assert.equal(o.part, undefined);
+  assert.equal(o.group, undefined);
+});
+
+test('customer: an opened background fill takes a gradient; colour alone stays flat', () => {
+  const d = clone(doc);
+  d.layers.background.locks = { ...LOCKED, style: true };
+  const inc = clone(d);
+  inc.layers.background.fill = { type: 'linear', color: '#111111', color2: '#222222', angle: 45 };
+  assert.deepEqual(applyEdits(d, inc, 'customer', assets)!.layers.background.fill, { type: 'solid', color: '#111111' });
+  d.layers.background.locks = { ...LOCKED, style: true, extra: ['fill'] };
+  assert.deepEqual(applyEdits(d, inc, 'customer', assets)!.layers.background.fill, { type: 'linear', color: '#111111', color2: '#222222', angle: 45 });
 });
 
 console.log(`\n${n} passed`);
