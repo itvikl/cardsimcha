@@ -13,3 +13,6 @@ src/generated
 
 # AWS CDK output
 cdk.out
+
+# firebase-tools
+firebase-debug.log
