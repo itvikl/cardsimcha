@@ -1,0 +1,23 @@
+{
+  "name": "cardsimcha-functions",
+  "private": true,
+  "description": "The upload worker (a Cloud Function): see src/index.ts",
+  "main": "lib/index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "bundle": "node build.mjs",
+    "gcp-build": ""
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.293",
+    "firebase-admin": "^14.5.0",
+    "firebase-functions": "^7.4.0",
+    "sharp": "^0.35.5",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

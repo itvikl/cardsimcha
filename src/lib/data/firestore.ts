@@ -44,7 +44,7 @@ export const db = () => init().db;
 export const bucket = () => getStorage(init().app).bucket();
 
 /** the app's collections, each under the prefix */
-export const NAMES = ['users', 'sessions', 'topics', 'templates', 'creatives', 'collections', 'assets', 'fonts', 'textStyles'] as const;
+export const NAMES = ['users', 'sessions', 'topics', 'templates', 'creatives', 'collections', 'assets', 'fonts', 'textStyles', 'uploadJobs'] as const;
 export const col = (name: (typeof NAMES)[number]) => db().collection(PREFIX + name);
 
 /** a stored time (Timestamp) as a Date; ISO strings and Dates pass through */

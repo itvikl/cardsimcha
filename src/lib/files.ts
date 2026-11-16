@@ -12,6 +12,11 @@ export interface FileStore {
   put(key: string, data: Buffer, contentType: string): Promise<void>;
   get(key: string): Promise<Buffer | null>;
   remove(keys: string[]): Promise<void>;
+  /**
+   * A one-time address the browser uploads one file to, straight into storage (any size, nothing through the app).
+   * `origin` is the page's origin, which the storage then lets in (CORS). Only the firebase driver has it.
+   */
+  uploadSession?(key: string, contentType: string, origin: string | null): Promise<string>;
 }
 
 const KEY = /^[\w-]+(\/[\w.-]+)+$/;
@@ -102,6 +107,10 @@ function firebaseStore(): FileStore {
     },
     async remove(keys) {
       await Promise.all(keys.map(async (k) => (await file(k)).delete({ ignoreNotFound: true })));
+    },
+    async uploadSession(key, contentType, origin) {
+      const [url] = await (await file(key)).createResumableUpload({ metadata: { contentType }, ...(origin && { origin }) });
+      return url;
     },
   };
 }

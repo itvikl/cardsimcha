@@ -12,6 +12,9 @@ runConfig:
 env:
   - variable: FILES_DRIVER
     value: firebase
+  # uploads are processed by the Cloud Function in functions/ (it starts when a file lands in storage), not here
+  - variable: UPLOADS_WORKER
+    value: function
   # who becomes admin: without ADMIN_EMAIL, the first account registered on the site
   # - variable: ADMIN_EMAIL
   #   value: someone@example.com

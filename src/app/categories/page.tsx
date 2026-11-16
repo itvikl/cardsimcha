@@ -3,28 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Category, ImageAsset } from '@/lib/types';
 import { useMe } from '@/components/Auth';
+import { uploadMany } from '@/lib/uploadClient';
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'שגיאה לא צפויה');
   return data as T;
-}
-
-function readSize(file: File): Promise<{ width: number; height: number }> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve({ width: img.naturalWidth, height: img.naturalHeight });
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error(`הקובץ "${file.name}" אינו תמונה תקינה`));
-    };
-    img.src = url;
-  });
 }
 
 export default function CategoriesPage() {
@@ -119,22 +104,11 @@ function CategoriesManager() {
     const list = Array.from(files);
     if (!list.length) return;
     setError('');
-    const errors: string[] = [];
     setUploading((n) => n + list.length);
-    for (const file of list) {
-      try {
-        const { width, height } = await readSize(file);
-        const form = new FormData();
-        form.append('file', file);
-        form.append('width', String(width));
-        form.append('height', String(height));
-        await api(`/api/categories/${selected.id}/images`, { method: 'POST', body: form });
-      } catch (err) {
-        errors.push(`${file.name}: ${(err as Error).message}`);
-      } finally {
-        setUploading((n) => n - 1);
-      }
-    }
+    // straight to storage, three at a time; the worker measures and files each one
+    const { errors } = await uploadMany(list, { kind: 'image', categoryId: selected.id }, (_file, s) => {
+      if (s.stage === 'done' || s.stage === 'failed') setUploading((n) => n - 1);
+    });
     await load();
     if (errors.length) setError(errors.join(' | '));
   }
@@ -267,7 +241,7 @@ function CategoriesManager() {
                   }}
                 />
                 <p className="status" style={{ margin: '8px 0 0' }}>
-                  {uploading > 0 ? `מעלה ${uploading} קבצים…` : 'PNG, JPG, WebP או GIF, עד 25MB לקובץ. PNG שקוף נתמך.'}
+                  {uploading > 0 ? `מעלה ${uploading} קבצים…` : 'PNG, JPG, WebP או GIF, עד 40MB לקובץ, כמה שרוצים בבת אחת. PNG שקוף נתמך.'}
                 </p>
               </div>
 

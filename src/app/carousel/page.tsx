@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Category, ImageAsset } from '@/lib/types';
 import { useMe } from '@/components/Auth';
+import { uploadFile } from '@/lib/uploadClient';
 import { CATEGORIES, GENERAL_TOPIC, applyCarousel, audienceOf, defaultCards, groupOf, type Audience, type CarouselSetting } from '@/lib/categories';
 import { DoorTurn, RevolvingDoor, useAdminDoor } from '@/components/RevolvingDoor';
 
@@ -16,22 +17,6 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'שגיאה לא צפויה');
   return data as T;
-}
-
-function readSize(file: File): Promise<{ width: number; height: number }> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve({ width: img.naturalWidth, height: img.naturalHeight });
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error(`הקובץ "${file.name}" אינו תמונה תקינה`));
-    };
-    img.src = url;
-  });
 }
 
 export default function CarouselPage() {
@@ -142,7 +127,6 @@ function CarouselManager() {
     setUploading(true);
     setError('');
     try {
-      const { width, height } = await readSize(file);
       const cat =
         categories.find((c) => c.name === UPLOAD_CATEGORY) ??
         (await api<Category>('/api/categories', {
@@ -150,11 +134,7 @@ function CarouselManager() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: UPLOAD_CATEGORY, description: 'תמונות שהועלו לקרוסלה בעמוד הבית' }),
         }));
-      const form = new FormData();
-      form.append('file', file);
-      form.append('width', String(width));
-      form.append('height', String(height));
-      const asset = await api<ImageAsset>(`/api/categories/${cat.id}/images`, { method: 'POST', body: form });
+      const asset = await uploadFile(file, { kind: 'image', categoryId: cat.id });
       await loadLibrary();
       change(picking, { image: `/api/uploads/${asset.file}` });
       setPicking(null);

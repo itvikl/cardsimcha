@@ -9,6 +9,7 @@ import { Landing } from '@/components/Landing';
 import { CATEGORIES, GENERAL_TOPIC, topicAudience, type CarouselSetting } from '@/lib/categories';
 import { MAX_PRICE, parsePrice } from '@/lib/price';
 import { DoorTurn, RevolvingDoor, useAdminDoor } from '@/components/RevolvingDoor';
+import { uploadFile } from '@/lib/uploadClient';
 
 type Item = {
   id: string;
@@ -36,19 +37,6 @@ const BG_CATEGORY = 'רקעים';
 
 /** Uploads the picture into the "רקעים" library category (created on first use) and returns the asset id. */
 async function uploadBackground(file: File): Promise<string> {
-  const dims = await new Promise<{ width: number; height: number }>((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve({ width: img.naturalWidth, height: img.naturalHeight });
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('אי אפשר לקרוא את התמונה'));
-    };
-    img.src = url;
-  });
   const lib = await api<{ categories: { id: string; name: string }[] }>('/api/library');
   const cat =
     lib.categories.find((c) => c.name === BG_CATEGORY) ??
@@ -57,12 +45,8 @@ async function uploadBackground(file: File): Promise<string> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: BG_CATEGORY, description: 'רקעים שהועלו בעת יצירת תבנית' }),
     }));
-  const form = new FormData();
-  form.set('file', file);
-  form.set('width', String(dims.width));
-  form.set('height', String(dims.height));
-  const asset = await api<{ id: string }>(`/api/categories/${cat.id}/images`, { method: 'POST', body: form });
-  return asset.id;
+  const asset = await uploadFile(file, { kind: 'image', categoryId: cat.id });
+  return asset.assetId!;
 }
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -131,14 +115,10 @@ function AdminHome() {
     setImporting(true);
     setError('');
     try {
-      const form = new FormData();
-      form.set('file', file);
-      form.set('name', name || file.name.replace(/\.[^.]+$/, ''));
-      form.set('topic', topic);
-      form.set('audience', door);
-      const r = await api<{ id: string; texts: number; rough: number }>('/api/templates/import', { method: 'POST', body: form });
-      if (r.rough > 0) window.alert(`זוהו ${r.texts} טקסטים. ב-${r.rough} מהם הרקע לא אחיד, אז כדאי לבדוק שם את המקום שנמחק.`);
-      router.push(`/editor/${r.id}`);
+      // straight to storage; the worker reads the design and builds the template
+      const r = await uploadFile(file, { kind: 'design', name: name || file.name.replace(/\.[^.]+$/, ''), topic, audience: door });
+      if (r.rough) window.alert(`זוהו ${r.texts} טקסטים. ב-${r.rough} מהם הרקע לא אחיד, אז כדאי לבדוק שם את המקום שנמחק.`);
+      router.push(`/editor/${r.templateId}`);
     } catch (err) {
       setError((err as Error).message);
       setImporting(false);

@@ -3,7 +3,38 @@
     {
       "backendId": "cardsimcha",
       "rootDir": "/",
-      "ignore": ["node_modules", ".git", ".next", "data/files", "data/uploads", "data/db.json", "infra", "legacy", "adds", "examples", ".env*", "firebase-debug.log", "tsconfig.tsbuildinfo"]
+      "ignore": [
+        "node_modules",
+        ".git",
+        ".next",
+        "data/files",
+        "data/uploads",
+        "data/db.json",
+        "infra",
+        "legacy",
+        "adds",
+        "examples",
+        ".env*",
+        "firebase-debug.log",
+        "tsconfig.tsbuildinfo",
+        "functions"
+      ]
+    }
+  ],
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "uploads",
+      "predeploy": [
+        "npm --prefix \"$RESOURCE_DIR\" run bundle"
+      ],
+      "ignore": [
+        "node_modules",
+        "src",
+        "build.mjs",
+        ".git",
+        "*.log"
+      ]
     }
   ]
 }
