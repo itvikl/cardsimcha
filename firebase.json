@@ -1,1 +1,9 @@
-{}
+{
+  "apphosting": [
+    {
+      "backendId": "cardsimcha",
+      "rootDir": "/",
+      "ignore": ["node_modules", ".git", ".next", "data", "infra", "legacy", "adds", "examples", ".env*", "firebase-debug.log", "tsconfig.tsbuildinfo"]
+    }
+  ]
+}
