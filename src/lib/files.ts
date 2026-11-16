@@ -4,7 +4,8 @@ import path from 'node:path';
 /**
  * Stored files (uploaded images, thumbnails, later fonts and exports), addressed by key,
  * e.g. "assets/platform/<id>.png". FILES_DRIVER picks where they live:
- * - local (default): the folder data/files/
+ * - firebase (default): the project's Cloud Storage bucket, under "v2/" (data/firestore.ts)
+ * - local: the folder data/files/
  * - s3: the private S3 bucket in S3_BUCKET (region from AWS_REGION)
  */
 export interface FileStore {
@@ -79,15 +80,42 @@ function s3Store(bucket: string): FileStore {
   };
 }
 
+/**
+ * The Firebase project's bucket, private like the rest: the app serves files through its own routes. Everything this
+ * app stores sits under "v2/", apart from the files of the site on main (under "uploads/").
+ */
+function firebaseStore(): FileStore {
+  const ROOT = 'v2/';
+  const file = async (key: string) => (await import('./data/firestore')).bucket().file(ROOT + checkKey(key));
+  return {
+    async put(key, data, contentType) {
+      await (await file(key)).save(data, { contentType, resumable: false });
+    },
+    async get(key) {
+      try {
+        const [data] = await (await file(key)).download();
+        return data;
+      } catch (e) {
+        if ((e as { code?: number }).code === 404) return null;
+        throw e;
+      }
+    },
+    async remove(keys) {
+      await Promise.all(keys.map(async (k) => (await file(k)).delete({ ignoreNotFound: true })));
+    },
+  };
+}
+
 function createStore(): FileStore {
-  const driver = process.env.FILES_DRIVER ?? 'local';
+  const driver = process.env.FILES_DRIVER ?? 'firebase';
+  if (driver === 'firebase') return firebaseStore();
   if (driver === 'local') return localStore(path.join(process.cwd(), 'data', 'files'));
   if (driver === 's3') {
     const bucket = process.env.S3_BUCKET;
     if (!bucket) throw new Error('FILES_DRIVER=s3 needs S3_BUCKET');
     return s3Store(bucket);
   }
-  throw new Error(`FILES_DRIVER=${driver} is not supported (local or s3)`);
+  throw new Error(`FILES_DRIVER=${driver} is not supported (firebase, local or s3)`);
 }
 
 export const files: FileStore = createStore();

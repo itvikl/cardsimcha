@@ -1,36 +1,40 @@
-import type { TextStyle as Row } from '@/generated/prisma/client';
+import type { DocumentData } from 'firebase-admin/firestore';
 import { validateTextLook, type TextLook } from '../canvas';
-import { prisma } from './prisma';
+import { col, iso } from './firestore';
 
-// Saved text styles. Platform styles (workspace_id null) are shared by every admin; workspace
-// styles come with the business workspaces and use the same table.
+// Saved text styles: textStyles/{id} with name, look, createdById, createdAt. Shared by every admin.
 
 export type TextStyle = { id: string; name: string; look: TextLook; createdAt: string };
 
 export const MAX_STYLES = 200;
 
 /** a stored look that no longer validates (the format moved on) is left out rather than offered */
-const toStyle = (r: Row): TextStyle | null => {
+const toStyle = (id: string, r: DocumentData): TextStyle | null => {
   const look = validateTextLook(r.look);
-  return look ? { id: r.id, name: r.name, look, createdAt: r.createdAt.toISOString() } : null;
+  return look ? { id, name: r.name, look, createdAt: iso(r.createdAt) } : null;
 };
 
 export async function listTextStyles(): Promise<TextStyle[]> {
-  const rows = await prisma.textStyle.findMany({ where: { workspaceId: null }, orderBy: { createdAt: 'desc' }, take: MAX_STYLES });
-  return rows.map(toStyle).filter((s): s is TextStyle => s !== null);
+  const rows = await col('textStyles').orderBy('createdAt', 'desc').limit(MAX_STYLES).get();
+  return rows.docs.map((d) => toStyle(d.id, d.data())).filter((s): s is TextStyle => s !== null);
 }
 
 /** null when the platform already holds MAX_STYLES styles */
 export async function addTextStyle(input: { name: string; look: TextLook; createdById: string }): Promise<TextStyle | null> {
-  return prisma.$transaction(async (tx) => {
-    if ((await tx.textStyle.count({ where: { workspaceId: null } })) >= MAX_STYLES) return null;
-    const row = await tx.textStyle.create({ data: { name: input.name, look: input.look, createdById: input.createdById } });
-    return toStyle(row);
+  const styles = col('textStyles');
+  return styles.firestore.runTransaction(async (tx) => {
+    if ((await tx.get(styles.count())).data().count >= MAX_STYLES) return null;
+    const ref = styles.doc();
+    const row = { ...input, createdAt: new Date() };
+    tx.create(ref, row);
+    return toStyle(ref.id, row);
   });
 }
 
-/** false when there was no such platform style */
+/** false when there was no such style */
 export async function deleteTextStyle(id: string): Promise<boolean> {
-  const { count } = await prisma.textStyle.deleteMany({ where: { id, workspaceId: null } });
-  return count > 0;
+  const ref = col('textStyles').doc(id);
+  if (!(await ref.get()).exists) return false;
+  await ref.delete();
+  return true;
 }

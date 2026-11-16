@@ -1,13 +1,15 @@
-import type { Font } from '@/generated/prisma/client';
+import type { DocumentData } from 'firebase-admin/firestore';
 import type { FontFormat } from '../font-file';
 import type { UploadedFont } from '../fonts';
-import { prisma } from './prisma';
+import { col, iso } from './firestore';
+import { allCanvases } from './projects';
 
-// Uploaded fonts. Platform fonts (workspace_id null) are uploaded by an admin and offered to
-// every card; workspace fonts come with the business workspaces and use the same table.
+// Uploaded fonts: fonts/{id} with family, familyKey (lower case, for "one spelling per family"),
+// weight, style, fileKey, unicodeRanges, createdAt. Platform fonts are uploaded by an admin and
+// offered to every card.
 
 /** does a CSS unicode-range list cover the Hebrew letters א–ת? */
-function coversHebrew(unicodeRanges: string | null) {
+function coversHebrew(unicodeRanges: string | null | undefined) {
   if (!unicodeRanges) return false;
   return unicodeRanges.split(',').some((r) => {
     const [a, b = a] = r.replace(/^U\+/i, '').split('-').map((h) => parseInt(h, 16));
@@ -15,68 +17,74 @@ function coversHebrew(unicodeRanges: string | null) {
   });
 }
 
-const toFont = (f: Font): UploadedFont => ({
-  id: f.id,
+const toFont = (id: string, f: DocumentData): UploadedFont => ({
+  id,
   family: f.family,
   weight: f.weight,
   style: f.style === 'italic' ? 'italic' : 'normal',
-  url: `/api/fonts/${f.id}`,
+  url: `/api/fonts/${id}`,
   hebrew: coversHebrew(f.unicodeRanges),
-  createdAt: f.createdAt.toISOString(),
+  createdAt: iso(f.createdAt),
 });
 
 export const fontFileKey = (id: string, format: FontFormat) => `fonts/platform/${id}.${format}`;
 
 export async function listFonts(): Promise<UploadedFont[]> {
-  const rows = await prisma.font.findMany({ where: { workspaceId: null }, orderBy: [{ family: 'asc' }, { weight: 'asc' }, { style: 'asc' }] });
-  return rows.map(toFont);
+  const rows = (await col('fonts').get()).docs.map((d) => toFont(d.id, d.data()));
+  return rows.sort((a, b) => a.family.localeCompare(b.family) || a.weight - b.weight || a.style.localeCompare(b.style));
 }
 
 /** the stored file of a platform font */
 export async function fontFile(id: string): Promise<{ key: string; format: FontFormat } | null> {
-  const f = await prisma.font.findFirst({ where: { id, workspaceId: null }, select: { fileKey: true } });
-  if (!f) return null;
-  return { key: f.fileKey, format: f.fileKey.slice(f.fileKey.lastIndexOf('.') + 1) as FontFormat };
+  const f = await col('fonts').doc(id).get();
+  const key: string | undefined = f.get('fileKey');
+  if (!f.exists || !key) return null;
+  return { key, format: key.slice(key.lastIndexOf('.') + 1) as FontFormat };
 }
 
-/**
- * null when the family already has this weight and style. The unique index does not catch it for
- * platform fonts (NULL workspace ids never compare equal), so it is checked here.
- */
-export async function addFont(input: {
-  id: string;
-  family: string;
-  weight: number;
-  style: 'normal' | 'italic';
-  fileKey: string;
-  unicodeRanges: string;
-}): Promise<UploadedFont | null> {
-  return prisma.$transaction(async (tx) => {
-    const same = await tx.font.findFirst({
-      where: { workspaceId: null, family: { equals: input.family, mode: 'insensitive' }, weight: input.weight, style: input.style },
-    });
-    if (same) return null;
+/** null when the family already has this weight and style */
+export async function addFont(input: { id: string; family: string; weight: number; style: 'normal' | 'italic'; fileKey: string; unicodeRanges: string }): Promise<UploadedFont | null> {
+  const fonts = col('fonts');
+  const familyKey = input.family.toLowerCase();
+  return fonts.firestore.runTransaction(async (tx) => {
+    const family = (await tx.get(fonts.where('familyKey', '==', familyKey))).docs;
+    if (family.some((d) => d.get('weight') === input.weight && d.get('style') === input.style)) return null;
     // one spelling per family: "guttman frank" joins an existing "Guttman Frank"
-    const spelled = await tx.font.findFirst({ where: { workspaceId: null, family: { equals: input.family, mode: 'insensitive' } } });
-    return toFont(await tx.font.create({ data: { ...input, family: spelled?.family ?? input.family } }));
+    const row = { ...input, family: family[0]?.get('family') ?? input.family, familyKey, createdAt: new Date() };
+    delete (row as { id?: string }).id;
+    tx.create(fonts.doc(input.id), row);
+    return toFont(input.id, row);
   });
 }
 
 /** the file key of the deleted font, null when there was none */
 export async function deleteFont(id: string): Promise<string | null> {
-  const f = await prisma.font.findFirst({ where: { id, workspaceId: null } });
-  if (!f) return null;
-  await prisma.font.delete({ where: { id } });
-  return f.fileKey;
+  const ref = col('fonts').doc(id);
+  const f = await ref.get();
+  if (!f.exists) return null;
+  await ref.delete();
+  return f.get('fileKey');
 }
 
-/** how many templates and customer designs use each family */
+/** every font family a stored card uses, wherever it sits in the card */
+function familiesIn(v: unknown, out: Set<string>) {
+  if (Array.isArray(v)) v.forEach((x) => familiesIn(x, out));
+  else if (v && typeof v === 'object') {
+    for (const [k, x] of Object.entries(v)) {
+      if (k === 'font' && x && typeof x === 'object' && typeof (x as { family?: unknown }).family === 'string') out.add((x as { family: string }).family);
+      familiesIn(x, out);
+    }
+  }
+}
+
+/** how many templates and customer designs use each family (reads every card: admin pages only) */
 export async function fontUsage(families: string[]): Promise<Record<string, { templates: number; designs: number }>> {
   if (!families.length) return {};
-  const rows = await prisma.$queryRaw<{ family: string; templates: number; designs: number }[]>`
-    SELECT fam AS family,
-      (SELECT count(*)::int FROM templates WHERE jsonb_path_exists(canvas, '$.**.font.family ? (@ == $f)', jsonb_build_object('f', fam))) AS templates,
-      (SELECT count(*)::int FROM creatives WHERE jsonb_path_exists(canvas, '$.**.font.family ? (@ == $f)', jsonb_build_object('f', fam))) AS designs
-    FROM unnest(${families}::text[]) AS fam`;
-  return Object.fromEntries(rows.map((r) => [r.family, { templates: r.templates, designs: r.designs }]));
+  const usage = Object.fromEntries(families.map((f) => [f, { templates: 0, designs: 0 }]));
+  for (const c of await allCanvases()) {
+    const used = new Set<string>();
+    familiesIn(c.canvas, used);
+    for (const f of used) if (usage[f]) usage[f][c.kind === 'template' ? 'templates' : 'designs']++;
+  }
+  return usage;
 }
