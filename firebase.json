@@ -3,7 +3,7 @@
     {
       "backendId": "cardsimcha",
       "rootDir": "/",
-      "ignore": ["node_modules", ".git", ".next", "data", "infra", "legacy", "adds", "examples", ".env*", "firebase-debug.log", "tsconfig.tsbuildinfo"]
+      "ignore": ["node_modules", ".git", ".next", "data/files", "data/uploads", "data/db.json", "infra", "legacy", "adds", "examples", ".env*", "firebase-debug.log", "tsconfig.tsbuildinfo"]
     }
   ]
 }
