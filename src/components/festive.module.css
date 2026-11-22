@@ -126,6 +126,8 @@
 }
 .landingHero .title { margin: 0; }
 .landingHero .lead { margin: var(--sp-2) auto 0; max-width: 760px; }
+/* the one-line lead stays hidden unless a page asks for it (the catalogue wall, on a phone) */
+.lead [data-lead='short'] { display: none; }
 .bizLinks {
   display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1); margin-top: var(--sp-2);
 }
@@ -473,6 +475,56 @@ a.quickMenuLink:hover { background: rgba(201, 168, 115, 0.2); color: var(--gold-
 .designName { font-family: var(--serif); font-size: 20px; font-weight: 700; line-height: 1.2; }
 .designPrice { margin-top: -8px; font-size: 16px; font-weight: 700; }
 .designHint { margin-top: -8px; font-size: 14px; color: var(--muted); }
+/* a kind's list: four to a row, each card a little smaller, so more of the catalogue shows at once */
+.designsDense { grid-template-columns: repeat(auto-fit, minmax(190px, 240px)); gap: var(--sp-4) var(--sp-3); }
+.designsDense .designName { font-size: 18px; }
+/* the group's other kinds, under a kind's title: quiet serif links between gold dots, the one open underlined in gold */
+.kinds { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 0; margin-top: 4px; }
+.kind {
+  position: relative; padding: 6px 14px; color: var(--text-2); text-decoration: none;
+  font-family: var(--serif); font-size: 16px; font-weight: 700; transition: color 0.25s;
+}
+.kind + .kind::before {
+  content: ''; position: absolute; inset-inline-start: -2px; top: 50%; width: 4px; height: 4px; rotate: 45deg; translate: 0 -50%;
+  background: var(--accent-2); opacity: 0.55;
+}
+.kind::after {
+  content: ''; position: absolute; inset-inline: 14px; bottom: 2px; height: 1.5px; border-radius: 1px;
+  background: linear-gradient(90deg, #b8904f, #e6cf9c 50%, #a37a3c); scale: 0 1; transition: scale 0.35s var(--ease);
+}
+.kind:hover, .kind[aria-current] { color: var(--gold-text); }
+.kind:hover::after, .kind[aria-current]::after { scale: 1 1; }
+
+/* a design shown large over its list (DesignPreview): the page dimmed behind, the card beside its details */
+.preview {
+  position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 72px clamp(16px, 6vw, 96px);
+  background: rgba(26, 23, 20, 0.62); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  animation: previewIn 0.35s var(--ease) both;
+}
+.previewBody { display: flex; align-items: center; gap: clamp(24px, 4vw, 56px); max-width: 980px; animation: rise 0.5s var(--ease) both; }
+.previewFace {
+  position: relative; flex: none; height: min(78svh, 620px); max-width: min(520px, 58vw); border-radius: var(--r-sm); overflow: hidden;
+  background: #f8f3ea; box-shadow: 0 0 0 1.5px rgba(214, 186, 128, 0.9), 0 2px 0 rgba(176, 146, 98, 0.55), 0 40px 80px rgba(0, 0, 0, 0.45);
+}
+.previewFace img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.previewInfo {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 14px; max-width: 320px; padding: 28px; border-radius: var(--r-md);
+  background: var(--surface); box-shadow: var(--sh-2);
+}
+.previewName { margin: 0; font-family: var(--serif); font-size: clamp(26px, 2.6vw, 36px); font-weight: 700; line-height: 1.15; }
+.previewMeta { margin: 0; color: var(--text-2); }
+.previewInfo .btn { margin-top: 6px; }
+.previewCount { font-size: 13px; color: var(--muted); letter-spacing: 0.06em; }
+.previewClose {
+  position: absolute; top: 18px; inset-inline-end: 18px; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer;
+  background: rgba(251, 247, 240, 0.92); color: #1a1714; font-size: 18px; box-shadow: var(--sh-1);
+}
+.previewClose:hover { background: #fff; }
+.preview .navBtn { top: 50%; translate: 0 -50%; }
+.previewPrev { right: clamp(12px, 2vw, 28px); }
+.previewNext { left: clamp(12px, 2vw, 28px); }
+.preview button:focus-visible, .preview a:focus-visible { outline: 3px solid #e6cf9c; outline-offset: 3px; }
+@keyframes previewIn { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---------------------------------------------------------- the ring (MirrorRing), straight on the backdrop */
 .ring { display: flex; flex-direction: column; gap: var(--sp-1); }
@@ -666,6 +718,12 @@ a.quickMenuLink:hover { background: rgba(201, 168, 115, 0.2); color: var(--gold-
   .footerBrand { grid-column: 1 / -1; }
 }
 @media (max-width: 720px) {
+  /* on a phone the large design sits over its details, and the arrows go to the bottom corners */
+  .preview { padding: 64px 16px 104px; overflow-y: auto; place-items: start center; }
+  .previewBody { flex-direction: column; gap: 16px; }
+  .previewFace { height: auto; width: min(100%, 340px); max-width: none; }
+  .previewInfo { max-width: 340px; width: 100%; padding: 20px; }
+  .preview .navBtn { top: auto; bottom: 18px; translate: none; }
   .hero { padding-top: var(--sp-3); }
   .stage { height: 370px; }
   .scene { top: 34px; }
@@ -700,3 +758,8 @@ a.quickMenuLink:hover { background: rgba(201, 168, 115, 0.2); color: var(--gold-
 .eventPiece[data-left] .eventFace { opacity: 0.35; }
 .eventFace { display: block; width: 100%; max-height: 220px; border-radius: 8px; background: var(--surface-2) center / contain no-repeat; box-shadow: 0 6px 16px rgba(var(--shade), 0.16); transition: opacity 0.15s; }
 .eventCheck { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.25; }
+
+/* ---------------------------------------------------------- the closing call at the end of the home page */
+.closing { margin-top: var(--section); gap: var(--sp-2); }
+.closingLead { margin: 0; max-width: 52ch; text-wrap: balance; color: var(--text-2); font-size: 18px; line-height: 1.6; }
+.closingActions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1); margin-top: var(--sp-1); }

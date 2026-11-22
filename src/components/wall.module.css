@@ -1,0 +1,136 @@
+/* The catalogue wall behind the home page's first screen (CatalogWall). Colours are the private door's. */
+
+/* ---------------------------------------------------------- the trial page (WallStage) */
+/* no faked bold: a font without a heavy weight shows its own, not a smeared one */
+.page { position: relative; font-synthesis: none; --drop: cubic-bezier(0.2, 0.8, 0.2, 1); }
+.page[data-font='bellefair'] { --wall-serif: 'Bellefair', serif; --wall-title: 400; --wall-size: clamp(50px, 6.4vw, 92px); }
+.page[data-font='noto'] { --wall-serif: 'Noto Serif Hebrew', serif; --wall-title: 300; --wall-size: clamp(44px, 5.6vw, 80px); }
+.page[data-font='bona'] { --wall-serif: 'Bona Nova', serif; --wall-title: 700; --wall-size: clamp(42px, 5.2vw, 74px); }
+/* every heading on the page takes the font on trial (the home page's styles all read --serif) */
+.page:not([data-font='frank']) * { --serif: var(--wall-serif); }
+.page:not([data-font='frank']) h1 { font-weight: var(--wall-title); font-size: var(--wall-size); letter-spacing: 0; line-height: 1.1; }
+
+/* the entrance, one thing after another: the wall is laid (to about 0.9s), the door switch comes down, the title
+   word by word from 0.9s (the last word lands at about 3.4s and its gold catches the light), the line under it,
+   then the holiday's line; the ring's cards set off at 2.8s and land by about 7.2s, and the holiday's moment
+   comes at 8s (CatalogWall's ENTRANCE) */
+.page { --word-in: 1.9s; --word-gap: 0.32s; --words-at: 0.9s; }
+.page h1 > span { display: inline-block; animation: drop var(--word-in) var(--drop) both; animation-delay: calc(var(--words-at) + var(--i) * var(--word-gap)); }
+.page h1 + p { animation: drop 1.6s var(--drop) 2.3s both; }
+.page nav[aria-label='בשביל מי העיצוב'] { animation: drop 1.3s var(--drop) 0.3s both; }
+@keyframes drop {
+  from { opacity: 0; translate: 0 -1.1em; filter: blur(10px); }
+  55% { opacity: 1; }
+  to { opacity: 1; translate: 0 0; filter: none; }
+}
+
+/* the title's colour */
+/* gold foil on the last word, as stamped on a printed invitation; a light passes over it once it has landed */
+.page[data-color='foil'] h1 > span:last-child {
+  color: transparent; -webkit-background-clip: text; background-clip: text;
+  background-image:
+    linear-gradient(105deg, transparent 40%, rgba(255, 246, 214, 0.95) 50%, transparent 60%),
+    linear-gradient(170deg, #6e5128 0%, #a8803f 34%, #d9b768 50%, #a8803f 66%, #7a5a2c 100%);
+  background-size: 300% 100%, 100% 100%; background-repeat: no-repeat; background-position: 150% 0, 0 0;
+  animation: drop var(--word-in) var(--drop) both, foil 1.6s ease-in-out both;
+  animation-delay: calc(var(--words-at) + var(--i) * var(--word-gap)), calc(var(--words-at) + var(--i) * var(--word-gap) + var(--word-in));
+}
+@keyframes foil { from { background-position: 150% 0, 0 0; } to { background-position: -50% 0, 0 0; } }
+/* a deep tone per word, from the simcha sets' palettes: midnight blue, bordeaux, bottle green */
+.page[data-color='jewel'] h1 > span:nth-of-type(3n + 1) { color: #14336b; }
+.page[data-color='jewel'] h1 > span:nth-of-type(3n + 2) { color: #5e1b2b; }
+.page[data-color='jewel'] h1 > span:nth-of-type(3n) { color: #23483a; }
+
+/* the coming holiday over the title: a gold line between two hairlines, like the date line on an invitation */
+.season { margin: 18px 0 -6px; animation: settle 1.4s var(--drop) 3.5s both; }
+.season a {
+  display: inline-flex; align-items: center; gap: 14px; padding: 4px 2px;
+  font: 700 15px var(--serif, serif); letter-spacing: 0.08em; color: #7a5c36; text-decoration: none;
+}
+.season a::before, .season a::after { content: ''; width: 36px; height: 1px; background: linear-gradient(90deg, transparent, #b8904f); }
+.season a::after { rotate: 180deg; }
+.seasonCta { font-weight: 400; letter-spacing: 0.04em; border-bottom: 1px solid rgba(184, 144, 79, 0.5); transition: border-color 0.25s, color 0.25s; }
+.season a:hover .seasonCta { color: #1a1714; border-bottom-color: #1a1714; }
+.season a:focus-visible { outline: 3px solid #7a5c36; outline-offset: 4px; border-radius: 4px; }
+@keyframes settle { from { opacity: 0; translate: 0 -10px; } to { opacity: 1; translate: 0 0; } }
+
+/* the pickers, for this trial only */
+.pickers { position: fixed; bottom: 20px; left: 20px; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100vw - 120px); }
+.picker {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  max-width: 100%; padding: 6px 6px 6px 8px; border-radius: 999px;
+  background: rgba(251, 247, 240, 0.86); box-shadow: 0 0 0 1px rgba(201, 168, 115, 0.45), 0 10px 24px rgba(60, 40, 20, 0.14);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  font: 500 14px 'Heebo', sans-serif; color: #4a423a;
+}
+.picker > span { padding-inline: 8px 4px; }
+.picker button {
+  min-height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: inherit; font: inherit; cursor: pointer;
+}
+.picker button:hover { background: rgba(201, 168, 115, 0.18); }
+.picker button[aria-pressed='true'] { background: #1a1714; color: #efe7da; font-weight: 700; }
+.picker button:focus-visible { outline: 3px solid #7a5c36; outline-offset: 2px; }
+
+/* ---------------------------------------------------------- the wall */
+
+/* plain paper over the site backdrop, for the whole page */
+.paper {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 0%, #f6efe3, #efe7da 60%, #e9dfcf);
+}
+
+/* the wall lies on the page's top and scrolls away with it, fading into the paper */
+.wall {
+  position: absolute; top: 0; inset-inline: 0; z-index: -1; height: 100svh; overflow: hidden; pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent 96%);
+  mask-image: linear-gradient(to bottom, #000 62%, transparent 96%);
+}
+/* the veil: cream thickest where the title and the ring stand, thinner toward the edges, where the designs show */
+.wall::after {
+  content: ''; position: absolute; inset: 0;
+  background:
+    radial-gradient(46% 58% at 50% 50%, rgba(239, 231, 218, 0.93), rgba(239, 231, 218, 0.8) 55%, rgba(239, 231, 218, 0.34) 100%),
+    linear-gradient(to bottom, rgba(239, 231, 218, 0.55), transparent 22%);
+}
+
+/* even rows, wider than the screen so the catalogue reads as going on past its edges */
+.plates {
+  position: absolute; top: 28px; left: 50%; translate: -50% 0; width: max(118vw, 1500px);
+  display: grid; grid-template-columns: repeat(auto-fill, 136px); justify-content: center; gap: 34px 28px;
+}
+/* laid in row by row from the top, as the title comes down */
+.plate { margin: 0; display: flex; flex-direction: column; gap: 8px; animation: lay 0.8s var(--drop, ease) both; animation-delay: min(calc(var(--i) * 10ms), 600ms); }
+@keyframes lay { from { opacity: 0; translate: 0 -16px; } to { opacity: 1; translate: 0 0; } }
+/* each design on its own mount board: an off-white card with a pressed edge */
+.mount {
+  display: grid; place-items: center; aspect-ratio: 5 / 7; padding: 12%;
+  background: #fbf8f2; border-radius: 3px;
+  box-shadow: 0 0 0 1px rgba(176, 146, 98, 0.22), 0 1px 0 rgba(176, 146, 98, 0.35), 0 14px 26px rgba(60, 40, 20, 0.1);
+}
+.mount img { display: block; max-width: 100%; max-height: 100%; box-shadow: 0 2px 6px rgba(60, 40, 20, 0.16); }
+/* the plate's number, as a catalogue prints it under each piece */
+.plate figcaption { font-family: 'Frank Ruhl Libre', serif; font-size: 10px; letter-spacing: 0.18em; color: #a08a6a; text-align: center; }
+
+@media (prefers-reduced-motion: reduce) {
+  .page *, .plate { animation: none !important; }
+}
+
+@media (max-width: 720px) {
+  /* the phone's first screen: a one-line lead and a tighter top, so the ring's button shows without scrolling */
+  .page [data-lead='full'] { display: none; }
+  .page [data-lead='short'] { display: inline; }
+  .page h1 { margin-top: 8px !important; }
+  .page:not([data-font='frank']) h1 { font-size: 40px; }
+  .season { margin-top: 10px; }
+  .season a { font-size: 13px; gap: 10px; }
+  .season a::before, .season a::after { width: 18px; }
+  /* one short row that scrolls, clear of the holiday button in the other corner */
+  .pickers { bottom: 10px; left: 10px; max-width: calc(100vw - 90px); gap: 6px; }
+  .picker { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 4px; font-size: 12px; }
+  .picker > span { display: none; }
+  .picker button { min-height: 32px; padding: 0 10px; white-space: nowrap; }
+  .plates { grid-template-columns: repeat(auto-fill, 92px); gap: 24px 20px; width: max(140vw, 560px); top: 16px; }
+  .wall::after {
+    background: radial-gradient(90% 60% at 50% 40%, rgba(239, 231, 218, 0.92), rgba(239, 231, 218, 0.74) 60%, rgba(239, 231, 218, 0.5));
+  }
+}

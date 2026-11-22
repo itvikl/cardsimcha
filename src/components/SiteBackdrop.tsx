@@ -40,6 +40,7 @@ export function useDoor(): Audience {
  */
 export function SiteBackdrop() {
   const door = useDoor();
+  const covered = usePathname() === '/';
   const [motion, setMotion] = useState(false);
   const [mood, setMoodState] = useState<Mood | null>(null);
 
@@ -55,7 +56,8 @@ export function SiteBackdrop() {
   return (
     <div className="site-backdrop" data-door={door} data-mood={door === 'private' ? mood ?? undefined : undefined} aria-hidden="true">
       <div className="site-backdrop-media" style={{ backgroundImage: `url(/hero/${door}.webp)` }}>
-        {motion && <video key={door} src={`/hero/${door}.mp4`} autoPlay muted loop playsInline />}
+        {/* the home page lies on the catalogue wall's paper, which covers the loop: no need to fetch it there */}
+        {motion && !covered && <video key={door} src={`/hero/${door}.mp4`} autoPlay muted loop playsInline />}
       </div>
       {MOODS.map((m) => (
         <span key={m} className={`site-mood site-mood-${m}`} />

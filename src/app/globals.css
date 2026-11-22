@@ -149,6 +149,11 @@ h1, h2, h3 { letter-spacing: -0.01em; }
 .topbar.business .basket-count { background: #ffc53d; color: #0b1f4d; }
 .topbar.business { background: rgba(7, 22, 64, 0.78); border-bottom-color: rgba(244, 246, 255, 0.1); }
 .topbar.business .logo-mark { background: #ffc53d; }
+/* the business door on trial (/wall/business): near-black glass, one electric blue */
+.topbar.pro { background: rgba(6, 9, 20, 0.82); border-bottom-color: rgba(120, 150, 255, 0.14); }
+.topbar.pro .brand { font-family: 'Heebo', sans-serif; font-weight: 800; font-size: 20px; letter-spacing: -0.01em; }
+.topbar.pro .logo-mark { background: #2d6bff; color: #fff; }
+.topbar.pro .btn.primary { background: #2d6bff; color: #fff; }
 
 /* ---------------------------------------------------------- layout */
 .page { max-width: 1200px; margin: 0 auto; padding: 40px clamp(16px, 4vw, 40px) 80px; }

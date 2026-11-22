@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { PAGE_PRESETS } from '@/lib/canvas';
 import { useMe } from '@/components/Auth';
-import { Landing } from '@/components/Landing';
+import { CatalogHome } from '@/components/CatalogWall';
 import { CATEGORIES, GENERAL_TOPIC, topicAudience, type CarouselSetting } from '@/lib/categories';
 import { DoorTurn, RevolvingDoor, useAdminDoor } from '@/components/RevolvingDoor';
 import { PlaceChips, PlacePicker, sameIds, useTreeData } from '@/components/PlacePicker';
@@ -23,6 +23,8 @@ type Item = {
   /** where it is filed in the occasion tree, and its "what it is" label */
   places: string[];
   labelId: string | null;
+  /** starred for the home page's showcase strip */
+  featured: boolean;
   updatedAt: string;
   width_mm: number;
   height_mm: number;
@@ -132,7 +134,7 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 export default function Dashboard() {
   const { me } = useMe();
   if (me?.role === 'admin') return <AdminHome />;
-  return <Landing />;
+  return <CatalogHome />;
 }
 
 /* ------------------------------ admin ------------------------------ */
@@ -255,6 +257,19 @@ function AdminHome() {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
+      });
+      await load();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  async function setFeatured(it: Item, featured: boolean) {
+    try {
+      await api(`/api/projects/${it.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ featured }),
       });
       await load();
     } catch (err) {
@@ -541,6 +556,7 @@ function AdminHome() {
                           <strong>{it.name}</strong>
                           <span className={h.status}>
                             <span className={'badge ' + it.status}>{it.status === 'published' ? 'פורסם' : 'טיוטה'}</span>
+                            {it.featured && <span className={'badge ' + h.featured} title="מוצג בדף הבית">★ בדף הבית</span>}
                           </span>
                         </button>
                         <PlaceChips nodes={nodes} ids={it.places} label={it.labelId && labelName.get(it.labelId)} />
@@ -597,6 +613,14 @@ function AdminHome() {
             </Link>
             <button className="btn small" onClick={() => setStatus(open, open.status === 'published' ? 'draft' : 'published')}>
               {open.status === 'published' ? 'ביטול פרסום' : 'פרסום'}
+            </button>
+            <button
+              className="btn small"
+              aria-pressed={open.featured}
+              onClick={() => setFeatured(open, !open.featured)}
+              title={open.status === 'published' ? 'בין העיצובים שבפס "עיצובים שאפשר להתחיל מהם עכשיו"' : 'יוצג בדף הבית אחרי שיפורסם'}
+            >
+              {open.featured ? '★ מוצג בדף הבית' : '☆ להציג בדף הבית'}
             </button>
             <button className="btn small" onClick={() => tryAsCustomer(open)} title="יוצר עותק ניסיון שנראה כמו אצל לקוח">
               נסה כלקוח

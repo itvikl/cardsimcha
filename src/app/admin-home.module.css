@@ -51,3 +51,6 @@
 .form { display: grid; gap: 14px; }
 .twoCols { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
 .formFoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+
+/* starred for the home page */
+.featured { background: #fbf0d4; color: #7a5410; font-weight: 700; }

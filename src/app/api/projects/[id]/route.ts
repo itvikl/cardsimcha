@@ -51,6 +51,7 @@ export async function PUT(req: Request, { params }: Ctx) {
     name,
     thumbnail: body?.thumbnail === undefined ? undefined : (parseThumb(body.thumbnail) ?? undefined),
     status: body?.status === 'draft' || body?.status === 'published' ? body.status : undefined,
+    featured: typeof body?.featured === 'boolean' ? body.featured : undefined,
     topic: typeof body?.topic === 'string' ? body.topic.trim().slice(0, 60) : undefined,
     audience: parseAudience(body?.audience),
   };

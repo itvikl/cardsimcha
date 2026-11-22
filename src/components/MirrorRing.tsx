@@ -28,6 +28,10 @@ type Props = {
   openLabel: string;
   /** whenever another card comes to the front */
   onFront?: (item: RingItem) => void;
+  /** seconds to wait before the first deal, so a page can bring other things in first */
+  dealDelay?: number;
+  /** the same ring with less movement (CALM): a slower drift that waits longer, cards that sway less on the ∞, a gentler lean */
+  calm?: boolean;
 };
 
 /** a ring looks empty below this, so fewer items are repeated (whole rounds of them) to fill it */
@@ -56,6 +60,8 @@ const STAGGER_S = 0.06;
 const TRAVEL_S = 2.6;
 const GAP_S = 0.1;
 const LAND_S = 1;
+/** calm: the drift's speed (deg/s) and its wait after a touch (s), the ∞'s turn and roll, and the lean and glare as shares */
+const CALM = { drift: 2.5, resume: 6, face: 0.2, roll: 0.05, lean: 0.5, glare: 0.5 };
 /** on the ∞ a card turns this far (rad) toward the way it's going */
 const FACE_TURN = 0.45;
 /** the ring is seen from a little above */
@@ -84,7 +90,10 @@ const sameIds = (a: RingItem[], b: RingItem[]) => a.length === b.length && a.eve
  * Drag (mouse or touch) with momentum, it settles on the nearest card; arrows and keys step it.
  * Everything per-frame is written to the DOM directly; React only re-renders when the front card or the set changes.
  */
-export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront }: Props) {
+export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront, dealDelay = 0, calm = false }: Props) {
+  const face = calm ? CALM.face : FACE_TURN;
+  const roll = calm ? CALM.roll : 0.12;
+  const lean = calm ? CALM.lean : 1;
   // the set on the ring lags behind `items` while the old cards turn over
   const [shown, setShown] = useState({ key: spinKey, items });
   const ring = useMemo(() => fill(shown.items), [shown]);
@@ -187,7 +196,7 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront }
           const { p, dir } = walk(entry.path, own * speed);
           el.style.transform =
             `${unscene} translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, ${p.z.toFixed(1)}px) ` +
-            `rotateY(${(FACE_TURN * dir.x).toFixed(4)}rad) rotate(${(-0.12 * dir.y * Math.sign(dir.x || 1)).toFixed(4)}rad) scale(${entry.scale})`;
+            `rotateY(${(face * dir.x).toFixed(4)}rad) rotate(${(-roll * dir.y * Math.sign(dir.x || 1)).toFixed(4)}rad) scale(${entry.scale})`;
           el.style.opacity = '1';
           return;
         }
@@ -204,7 +213,7 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront }
         const p = landing(end.p, end.dir, speed * LAND_S * 0.5, place, b);
         el.style.transform =
           `${unscene} translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, ${p.z.toFixed(1)}px) ` +
-          `rotateX(${(TILT_DEG * e).toFixed(2)}deg) rotateY(${mix((FACE_TURN * end.dir.x * 180) / Math.PI, angle, e).toFixed(2)}deg) ` +
+          `rotateX(${(TILT_DEG * e).toFixed(2)}deg) rotateY(${mix((face * end.dir.x * 180) / Math.PI, angle, e).toFixed(2)}deg) ` +
           `scale(${mix(entry.scale, 1, e).toFixed(3)})`;
         el.style.opacity = mix(1, 0.18 + 0.82 * f ** 1.6, e).toFixed(2);
         if (st.dof && st.blur[i] !== 0) {
@@ -230,7 +239,7 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront }
       const isFront = i === best && !anim;
       let tf = `rotateY(${angle}deg) translateZ(${radius}px) translateY(${(-20 * f ** 8 + lift).toFixed(1)}px)`;
       if (flip) tf += ` rotateY(${flip.toFixed(1)}deg)`;
-      if (isFront && (st.tilt.x || st.tilt.y)) tf += ` rotateX(${(-st.tilt.y * 8).toFixed(2)}deg) rotateY(${(st.tilt.x * 10).toFixed(2)}deg)`;
+      if (isFront && (st.tilt.x || st.tilt.y)) tf += ` rotateX(${(-st.tilt.y * 8 * lean).toFixed(2)}deg) rotateY(${(st.tilt.x * 10 * lean).toFixed(2)}deg)`;
       el.style.transform = tf;
       el.style.opacity = ((0.18 + 0.82 * f ** 1.6) * show).toFixed(2);
       el.dataset.front = String(isFront);
@@ -261,7 +270,7 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront }
       st.front = best;
       setFront(best);
     }
-  }, [n, radius, step, size, entry]);
+  }, [n, radius, step, size, entry, face, roll, lean]);
 
   const kick = useCallback(() => {
     const st = m.current;
@@ -311,7 +320,7 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront }
       } else if (n > 1 && !st.reduced) {
         // nothing else moving it: the slow drift, all the time (paused for a moment after the visitor turns it)
         turning = true;
-        if (now - st.touchedAt > RESUME_S) st.rot -= DRIFT_DEG_S * dt;
+        if (now - st.touchedAt > (calm ? CALM.resume : RESUME_S)) st.rot -= (calm ? CALM.drift : DRIFT_DEG_S) * dt;
       }
     }
     const tl = st.tilt;
@@ -323,7 +332,7 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront }
     }
     paint();
     if ((turning || easing) && st.visible) st.raf = requestAnimationFrame(() => tickRef.current());
-  }, [n, paint, snap, entry]);
+  }, [n, paint, snap, entry, calm]);
 
   useLayoutEffect(() => {
     tickRef.current = tick;
@@ -385,11 +394,12 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront }
       st.anim = { kind: 'in', start: 0 };
     } else if (!st.dealt) {
       st.dealt = true;
-      st.anim = { kind: 'deal', start: 0 };
+      // a start in the future keeps the cards stacked out of sight until then (see paint)
+      st.anim = { kind: 'deal', start: dealDelay ? performance.now() / 1000 + dealDelay : 0 };
     }
     paint();
     kick();
-  }, [ring, n, paint, kick]);
+  }, [ring, n, paint, kick, dealDelay]);
 
   const goTo = (i: number) => {
     const st = m.current;
@@ -437,7 +447,7 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront }
       const near = Math.abs(x) < 1.2 && Math.abs(y) < 0.9;
       st.tilt.tx = near ? clamp(x * 2, -1, 1) : 0;
       st.tilt.ty = near ? clamp(y * 2, -1, 1) : 0;
-      st.tilt.tg = near ? 1 : 0;
+      st.tilt.tg = near ? (calm ? CALM.glare : 1) : 0;
       st.tilt.lx = clamp(50 + x * 100, 0, 100);
       st.tilt.ly = clamp(50 + y * 100, 0, 100);
       kick();

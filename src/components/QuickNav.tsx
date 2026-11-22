@@ -13,7 +13,7 @@ const EDGE = 8;
 /** how long the mouse may be between a shortcut and its list before the list closes */
 const CLOSE_MS = 160;
 
-const onPrivateSide = (path: string) => path === '/' || path.startsWith('/group/') || path.startsWith('/category/') || path.startsWith('/t/');
+const onPrivateSide = (path: string) => path === '/' || path === '/wall' || path.startsWith('/group/') || path.startsWith('/category/') || path.startsWith('/t/');
 
 /**
  * The shortcuts under the top bar, on the private side's pages: straight to the cards people most often come for.

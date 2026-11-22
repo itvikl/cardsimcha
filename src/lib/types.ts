@@ -183,6 +183,8 @@ export type Project = {
   places?: string[];
   /** templates: its "what it is" label */
   labelId?: string;
+  /** templates: when an admin starred it for the home page's showcase strip */
+  featuredAt?: string;
   canvas: CanvasDoc;
   thumbnail?: string;
   createdAt: string;

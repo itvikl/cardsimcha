@@ -29,6 +29,8 @@ export type TemplateDoc = {
   canvas: string;
   thumbnailKey: string | null;
   publishedAt: string | null;
+  /** starred for the home page: when (absent or null: not starred) */
+  featuredAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -66,6 +68,7 @@ const fromTemplate = (t: TemplateDoc, topics: Map<string, TopicDoc>): Project =>
   topic: t.topicId ? topics.get(t.topicId)?.name : undefined,
   places: t.places ?? [],
   labelId: t.labelId ?? undefined,
+  featuredAt: t.featuredAt ?? undefined,
   canvas: doc(t.canvas, t.id),
   thumbnail: thumbUrl(t.id, t.thumbnailKey, t.updatedAt),
   createdAt: t.createdAt,
@@ -192,6 +195,8 @@ export type ProjectPatch = {
   name?: string;
   thumbnail?: { data: Buffer; ext: 'png' | 'jpg' };
   status?: 'draft' | 'published';
+  /** templates: star or unstar it for the home page */
+  featured?: boolean;
   topic?: string;
   audience?: Audience;
 };
@@ -227,13 +232,17 @@ export async function updateProject(user: User, id: string, patch: ProjectPatch)
         places = (tpl.places ?? []).filter((x) => x !== tpl.topicId);
         if (topicId && !places.includes(topicId)) places.push(topicId);
       }
+      // starring alone is not an edit: the template keeps its place in the admin's list and its thumbnail's address
+      const starOnly = patch.featured !== undefined && !canvas && !patch.name && !status && topicId === undefined;
       t.update(C.templates, id, {
         ...common,
         ...(topicId !== undefined && { topicId }),
         ...(places && { places }),
         ...(status && { status, ...(status === 'published' && tpl.status !== 'published' && { publishedAt: updatedAt }) }),
+        ...(patch.featured !== undefined && patch.featured !== !!tpl.featuredAt && { featuredAt: patch.featured ? updatedAt : null }),
+        ...(starOnly && { updatedAt: tpl.updatedAt }),
       });
-      return { id, updatedAt };
+      return { id, updatedAt: starOnly ? tpl.updatedAt : updatedAt };
     }
     t.update(C.creatives, id, common);
     return { id, updatedAt };

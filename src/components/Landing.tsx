@@ -1,16 +1,19 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { SiteFooter } from './SiteFooter';
 import { AdHistory } from './AdHistory';
 import { HowItWorks } from './HowItWorks';
 import { MirrorRing, type RingItem } from './MirrorRing';
+import { HolidayMagic } from './HolidayMagic';
 import s from './festive.module.css';
+import { shownName, UNFINISHED } from '@/lib/designNames';
 import { applyCarousel, categoryHref, defaultCards, GENERAL_TOPIC, groupHref, PRIVATE_GROUPS, quickName, topicAudience, type Audience, type CarouselSetting } from '@/lib/categories';
 
-type Published = { id: string; name: string; topic: string | null; thumbnail: string | null; price: number | null };
+type Published = { id: string; name: string; topic: string | null; thumbnail: string | null; price: number | null; featuredAt: string | null };
+
 
 async function api<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -41,14 +44,46 @@ const COPY = {
   private: {
     title: 'עיצוב לכל שמחה',
     lead: 'בוחרים הזמנה או ברכה, ממלאים את הפרטים ומורידים את הכרטיס. בלי הרשמה ובלי גרפיקאי.',
+    /** the same, in one line, for a page that keeps the phone's first screen short */
+    leadShort: 'בוחרים, ממלאים פרטים ומורידים. בלי הרשמה.',
+    closing: 'השמחה הבאה שלכם מתחילה כאן',
+    closingLead: 'בוחרים עיצוב, ממלאים שמות ותאריך, ושולחים לאורחים עוד היום.',
+    actions: [
+      { href: groupHref('invitations'), label: 'לכל ההזמנות ←' },
+      { href: groupHref('wishes'), label: 'ברכות ואיחולים' },
+    ],
   },
   business: {
     title: 'עיצוב לעסק שלכם',
     lead: 'בחרו קטגוריה, קבלו עיצובים עם המיתוג שלכם, ושלחו בוואטסאפ.',
+    leadShort: 'עיצובים עם המיתוג שלכם, לוואטסאפ.',
+    closing: 'המודעה הבאה של העסק, מוכנה בדקות',
+    closingLead: 'מעלים לוגו ופרטים פעם אחת, וכל עיצוב באתר יוצא עם המיתוג שלכם.',
+    actions: [
+      { href: '/business/brand', label: 'להוסיף לוגו ופרטי עסק ←' },
+      { href: '/business/calendar', label: 'לוח שיווק' },
+    ],
   },
 } satisfies Record<Audience, unknown>;
 
-export function Landing({ audience = 'private' }: { audience?: Audience }) {
+/**
+ * `doors`: where the door switch leads, when a trial page (/wall) keeps both doors under its own address.
+ */
+/** a page's own staging of the first screen (the catalogue wall's): when the ring deals (s) and the holiday comes (ms) */
+export type Entrance = { ringDelay: number; holidayDelay: number; calmRing?: boolean };
+
+export function Landing({
+  audience = 'private',
+  doors,
+  entrance,
+  aboveTitle,
+}: {
+  audience?: Audience;
+  doors?: Record<Audience, string>;
+  entrance?: Entrance;
+  /** a line over the title, such as the coming holiday's */
+  aboveTitle?: ReactNode;
+}) {
   const copy = COPY[audience];
   const router = useRouter();
   const [templates, setTemplates] = useState<Published[]>([]);
@@ -70,6 +105,10 @@ export function Landing({ audience = 'private' }: { audience?: Audience }) {
   const showcase = useMemo(() => {
     if (!loaded || audience !== 'private') return [];
     const mine = templates.filter((t) => t.thumbnail && topicAudience(t.topic || GENERAL_TOPIC, carousel) === 'private');
+    // the admin's picks (starred in the templates screen), in the order they were starred
+    const picked = mine.filter((t) => t.featuredAt).sort((a, b) => a.featuredAt!.localeCompare(b.featuredAt!));
+    if (picked.length) return picked.slice(0, 8);
+    // none picked: a few of every kind, leaving out what isn't finished
     // cards first, one topic after another; the event pieces (a roll-up reads as a blank form out of context) only fill the end
     const order = PRIVATE_GROUPS.flatMap((g) => g.topics);
     const rank = (topic: string) => (order.includes(topic) ? order.indexOf(topic) : order.length);
@@ -83,7 +122,8 @@ export function Landing({ audience = 'private' }: { audience?: Audience }) {
       return out;
     };
     const isEvent = (t: Published) => eventTopics.includes(t.topic ?? '');
-    return [...roundRobin(mine.filter((t) => !isEvent(t))), ...roundRobin(mine.filter(isEvent))].slice(0, 8);
+    const ready = mine.filter((t) => !UNFINISHED.test(t.name));
+    return [...roundRobin(ready.filter((t) => !isEvent(t))), ...roundRobin(ready.filter(isEvent))].slice(0, 8);
   }, [loaded, templates, carousel, audience]);
 
   /** Categories for this door, in admin order, with their image and templates */
@@ -125,14 +165,26 @@ export function Landing({ audience = 'private' }: { audience?: Audience }) {
         <div className={s.wrap}>
           <nav className={s.doors} aria-label="בשביל מי העיצוב">
             {DOORS.map((d) => (
-              <Link key={d.audience} href={d.href} className={s.door}
+              <Link key={d.audience} href={doors?.[d.audience] ?? d.href} className={s.door}
                 aria-current={d.audience === audience ? 'page' : undefined} scroll={false}>
                 {d.label}
               </Link>
             ))}
           </nav>
-          <h1 className={s.title} style={{ marginTop: 20 }}>{copy.title}</h1>
-          <p className={s.lead}>{copy.lead}</p>
+          {aboveTitle}
+          {/* word by word, so a page can bring the title in one word at a time (the catalogue wall does) */}
+          <h1 className={s.title} style={{ marginTop: 20 }}>
+            {copy.title.split(' ').map((word, i) => (
+              <Fragment key={i}>
+                {i > 0 && ' '}
+                <span style={{ '--i': i } as CSSProperties}>{word}</span>
+              </Fragment>
+            ))}
+          </h1>
+          <p className={s.lead}>
+            <span data-lead="full">{copy.lead}</span>
+            <span data-lead="short">{copy.leadShort}</span>
+          </p>
 
           {audience === 'business' && (
             <div className={s.bizLinks}>
@@ -150,6 +202,8 @@ export function Landing({ audience = 'private' }: { audience?: Audience }) {
             spinKey={audience + '-' + ringItems.map((r) => r.id).join(',')}
             onOpen={handleRingOpen}
             openLabel={audience === 'private' ? 'לכל סוגי הכרטיסים ←' : 'עברו לעיצובים ↓'}
+            dealDelay={entrance?.ringDelay}
+            calm={entrance?.calmRing}
           />
         )}
       </section>
@@ -164,9 +218,9 @@ export function Landing({ audience = 'private' }: { audience?: Audience }) {
               <div key={t.id} className={s.cardTileWrap}>
                 <span className={s.cardTileKind}>{quickName(t.topic || GENERAL_TOPIC)}</span>
                 <Link href={`/t/${t.id}`} className={s.cardTile}>
-                  <img src={t.thumbnail!} alt={t.name} className={s.cardTileImg} loading="lazy" decoding="async" />
+                  <img src={t.thumbnail!} alt={shownName(t.name)} className={s.cardTileImg} loading="lazy" decoding="async" />
                   <div className={s.cardTileMeta}>
-                    <span className={s.cardTileName}>{t.name}</span>
+                    <span className={s.cardTileName}>{shownName(t.name)}</span>
                   </div>
                 </Link>
               </div>
@@ -174,6 +228,7 @@ export function Landing({ audience = 'private' }: { audience?: Audience }) {
           </div>
         </section>
       )}
+      {audience === 'private' && <HolidayMagic delay={entrance?.holidayDelay} />}
       {audience === 'private' && <HowItWorks images={showcase.map((t) => t.thumbnail!)} />}
 
       {/* ── category grid ──────────────────────────── */}
@@ -234,6 +289,21 @@ export function Landing({ audience = 'private' }: { audience?: Audience }) {
           <AdHistory />
         </div>
       )}
+
+      {/* ── the closing call ───────────────────────── */}
+      <div className={s.wrap}>
+        <section className={`${s.cta} ${s.closing}`} aria-labelledby="closing-title">
+          <h2 id="closing-title">{copy.closing}</h2>
+          <p className={s.closingLead}>{copy.closingLead}</p>
+          <div className={s.closingActions}>
+            {copy.actions.map((a, i) => (
+              <Link key={a.href} href={a.href} className={`${s.btn} ${i === 0 ? s.dark : s.ghost}`}>
+                {a.label}
+              </Link>
+            ))}
+          </div>
+        </section>
+      </div>
 
       <SiteFooter />
     </div>
