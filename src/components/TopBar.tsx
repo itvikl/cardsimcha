@@ -45,7 +45,7 @@ export function TopBar() {
   }, [pathname, admin]);
 
   return (
-    <header className={'topbar' + (pathname.startsWith('/business') ? ' business' : '') + (pathname === '/wall/business' ? ' pro' : '') + (admin ? ' admin' : '')}>
+    <header className={'topbar' + (pathname.startsWith('/business') ? ' business' : '') + (pathname === '/wall/business' || pathname.startsWith('/business') ? ' pro' : '') + (admin ? ' admin' : '')}>
       <Link href="/" className="brand">
         <span className="logo-mark">
           <LogoIcon />

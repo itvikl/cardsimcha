@@ -188,6 +188,7 @@ export function Landing({
 
           {audience === 'business' && (
             <div className={s.bizLinks}>
+              <Link className={s.back} href="/business/campaign">✨ קמפיין בלחיצה</Link>
               <Link className={s.back} href="/business/brand">✎ לוגו ופרטי העסק</Link>
               <Link className={s.back} href="/business/messages">✉ הודעות פרסום</Link>
               <Link className={s.back} href="/business/calendar">📅 לוח שיווק</Link>

@@ -38,9 +38,12 @@ export function useDoor(): Audience {
  * Fixed to the viewport, so the content scrolls over it; the business pages get their own loop.
  * Over it, one tint per mood: all are always there and only their opacity changes, so the light crossfades.
  */
+/** pages that lie on a backdrop of their own (the catalogue wall, the business door and its campaign workspace) */
+const COVERED = ['/', '/business', '/business/campaign'];
+
 export function SiteBackdrop() {
   const door = useDoor();
-  const covered = usePathname() === '/';
+  const covered = COVERED.includes(usePathname());
   const [motion, setMotion] = useState(false);
   const [mood, setMoodState] = useState<Mood | null>(null);
 
@@ -56,7 +59,7 @@ export function SiteBackdrop() {
   return (
     <div className="site-backdrop" data-door={door} data-mood={door === 'private' ? mood ?? undefined : undefined} aria-hidden="true">
       <div className="site-backdrop-media" style={{ backgroundImage: `url(/hero/${door}.webp)` }}>
-        {/* the home page lies on the catalogue wall's paper, which covers the loop: no need to fetch it there */}
+        {/* pages with a backdrop of their own cover the loop: no need to fetch it there */}
         {motion && !covered && <video key={door} src={`/hero/${door}.mp4`} autoPlay muted loop playsInline />}
       </div>
       {MOODS.map((m) => (
