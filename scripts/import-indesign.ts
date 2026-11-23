@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'n
 import path from 'node:path';
 import { InDesignExport, exportFiles, exportPages } from '../src/lib/indesignImport';
 import { importInDesign, unpack } from '../src/lib/indesignSave';
+import { BUILTIN_FONTS } from '../src/lib/fonts';
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : undefined);
@@ -35,6 +36,8 @@ async function main() {
     const r = await importInDesign(entries, { name });
     if ('conflict' in r) throw new Error(r.conflict);
     console.log(r.fontsAdded.length ? `fonts added: ${r.fontsAdded.join(', ')}` : 'no fonts added');
+    if (r.missingFonts.length) console.log(`MISSING fonts: ${r.missingFonts.join(', ')}`);
+    console.log(`saved ${r.stickers} stickers, ${r.logos} logos`);
     console.log(r.report.map((l) => '  ' + l).join('\n'));
     for (const id of r.ids) console.log(`draft template: /editor/${id}`);
     return;
@@ -45,14 +48,26 @@ async function main() {
     const exp = new InDesignExport(files, ref);
     const dir = refs.length > 1 ? path.join(out, `page-${i + 1}`) : out;
     let n = 0;
-    const { canvas, report, glyphs } = exp.build({ assetId: 'background', newId: () => `t${++n}`, available: () => true });
+    const stickers = await exp.stickers();
+    // as a site that has only the export's fonts and the built-in ones would see it
+    const own = new Set(exp.fontsUsed().map((f) => `${f.family}|${f.weight}`));
+    const { canvas, report, glyphs, missingFonts } = exp.build({
+      assetId: 'background',
+      newId: () => `t${++n}`,
+      stickers: stickers.map((s, k) => ({ assetId: `sticker-${k + 1}`, places: s.places })),
+      available: (family, weight) => own.has(`${family}|${weight}`) || BUILTIN_FONTS.some((f) => f.family === family && f.weights.includes(weight)),
+    });
     const bg = await exp.background();
     mkdirSync(dir, { recursive: true });
+    if (stickers.length) mkdirSync(path.join(dir, 'stickers'), { recursive: true });
+    stickers.forEach((s, k) => writeFileSync(path.join(dir, 'stickers', `sticker-${k + 1}${s.logo ? '-logo' : ''}.${s.ext}`), s.data));
     writeFileSync(path.join(dir, 'canvas.json'), JSON.stringify(canvas, null, 2));
     writeFileSync(path.join(dir, 'background.jpg'), bg.data);
     writeFileSync(path.join(dir, 'report.txt'), report.join('\n') + '\n');
     console.log(`page ${i + 1} (${ref.html.split('/').pop()} #${ref.box + 1}): ${canvas.page.width_mm}x${canvas.page.height_mm} mm, background ${bg.width}x${bg.height}px, ${report.length} texts, ${glyphs} glyphs drawn in`);
     console.log(`  fonts: ${exp.fontsUsed().map((f) => `${f.family} ${f.weight}`).join(', ') || 'none'}`);
+    console.log(`  stickers: ${stickers.map((s) => `${s.name || '(drawn)'}${s.logo ? ' [logo]' : ''} x${s.places.length}`).join(', ') || 'none'}`);
+    if (missingFonts.length) console.log(`  MISSING fonts (texts got a built-in one): ${missingFonts.join(', ')}`);
   }
   console.log(`written to ${out}`);
 }

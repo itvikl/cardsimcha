@@ -1,7 +1,7 @@
 import * as fontkit from 'fontkit';
 import sharp, { type OverlayOptions } from 'sharp';
 import { FIELD_LOCKS, LOCKED, PAGE_PRESETS } from './canvas';
-import type { CanvasDoc, TextElement } from './types';
+import type { CanvasDoc, ImageElement, TextElement } from './types';
 
 /**
  * A template from an InDesign "Export HTML" (Publish Online) folder. Nothing is guessed: the export says where each
@@ -56,6 +56,28 @@ type Text = { frame: Frame; lines: (Line | null)[]; step: number; style: Style }
 type FontFile = { path: string; data: Buffer; font: fontkit.Font; css: string; family: string; weight: number };
 
 export type ExportFont = { family: string; weight: number; file: string; data: Buffer };
+
+/** where a sticker stands on the card: its box before turning, turned about its top-left corner (as the editor does) */
+export type StickerPlace = { x_mm: number; y_mm: number; w_mm: number; h_mm: number; rotation: number };
+/**
+ * A picture frame's picture, to keep in the image library and stand on the card as a movable image. `logo`: its
+ * linked file is named a logo (לוגו, logo, סמל), so it files with the logos.
+ */
+export type Sticker = {
+  name: string;
+  logo: boolean;
+  data: Buffer;
+  ext: 'png' | 'jpg';
+  mime: 'image/png' | 'image/jpeg';
+  width: number;
+  height: number;
+  places: StickerPlace[];
+};
+/** a sticker's longest side, in px */
+const MAX_STICKER = 2000;
+const LOGO_NAME = /לוגו|logo|סמל/i;
+/** a customer may move, resize, turn and remove a sticker, not swap or recolour it */
+const STICKER_LOCKS = { content: false, transform: true, delete: true, style: false };
 
 const MM = 25.4 / 72;
 const hebrew = /[֐-׿]/;
@@ -215,8 +237,9 @@ export class InDesignExport {
     for (const b of this.blocks) {
       for (const t of this.textsOf(b).filter(onPage)) {
         const all = (t.lines.filter(Boolean) as Line[]).map((l) => l.text).join('');
-        // nothing to read (a quote mark in a font the export left out, an icon letter): it is drawing, not text
-        if (!letters.test(all) || !this.fontFor(t.style) || /[-]/.test(all)) this.decor.push(t);
+        // nothing to read (a quote mark, an icon letter in a font the export left out): it is drawing, not text. Words
+        // in a font the export left out stay text, in a built-in font, and the import names the font that's missing
+        if (!letters.test(all) || (!this.fontFor(t.style) && !hebrew.test(all) && all.trim().length <= 2) || /[-]/.test(all)) this.decor.push(t);
         else this.texts.push(t);
       }
     }
@@ -224,7 +247,7 @@ export class InDesignExport {
 
   /** the export's fonts the texts use: the caller adds those it lacks before `build` */
   fontsUsed(): ExportFont[] {
-    const used = new Set(this.texts.map((t) => this.fontFor(t.style)!.path));
+    const used = new Set(this.texts.map((t) => this.fontFor(t.style)?.path));
     return this.fonts.filter((f) => used.has(f.path)).map((f) => ({ family: f.family, weight: f.weight, file: f.path.slice(5), data: f.data }));
   }
 
@@ -257,6 +280,12 @@ export class InDesignExport {
     const f = this.fontFor(s)?.font;
     if (!f) return text.length * s.size * 0.5;
     return (f.layout(text).positions.reduce((a, p) => a + p.xAdvance, 0) / f.unitsPerEm) * s.size;
+  }
+
+  /** a frame that is a line (a divider, a rule): too thin or too long to be a sticker, it stays drawn in the background */
+  private isRule(b: Block) {
+    const lo = Math.min(b.frame.w, b.frame.h);
+    return lo < 3.4 || Math.max(b.frame.w, b.frame.h) / lo > 12;
   }
 
   private isPage(b: Block) {
@@ -382,8 +411,61 @@ export class InDesignExport {
     return { input, left: Math.round(box.x * scale), top: Math.round(box.y * scale) };
   }
 
-  /** the page's picture with every frame's graphics on it, as JPEG */
-  async background(): Promise<{ data: Buffer; width: number; height: number }> {
+  /**
+   * Every picture frame of the page but the page's own picture (a placed image, a frame filled with a picture): its
+   * picture, mirrored as the frame is, and where it stands on the card. The same picture mirrored the same way is one
+   * sticker, at each place it stands.
+   */
+  async stickers(): Promise<Sticker[]> {
+    const base = this.blocks.find((b) => this.isPage(b));
+    const out = new Map<string, Sticker>();
+    for (const b of this.blocks) {
+      if (b === base) continue;
+      const f = b.frame;
+      if (f.w < 1 || f.h < 1 || this.isRule(b)) continue;
+      for (const src of [f.bg, b.img]) {
+        if (!src) continue;
+        // the box turns about the frame's first corner, as it does in the editor; a mirrored frame reaches back from it
+        const lx = f.sx < 0 ? -f.w : 0;
+        const ly = f.sy < 0 ? -f.h : 0;
+        const rad = (f.rot * Math.PI) / 180;
+        const place: StickerPlace = {
+          x_mm: round((f.x + lx * Math.cos(rad) - ly * Math.sin(rad)) * MM),
+          y_mm: round((f.y + lx * Math.sin(rad) + ly * Math.cos(rad)) * MM),
+          w_mm: Math.max(1, round(f.w * MM)),
+          h_mm: Math.max(1, round(f.h * MM)),
+          rotation: f.rot,
+        };
+        const key = `${src}|${f.sx < 0}|${f.sy < 0}`;
+        const had = out.get(key);
+        if (had) {
+          had.places.push(place);
+          continue;
+        }
+        const raw = this.picture(src);
+        const m = await sharp(raw).metadata();
+        let img = sharp(raw).resize(MAX_STICKER, MAX_STICKER, { fit: 'inside', withoutEnlargement: true });
+        if (f.sy < 0) img = img.flip();
+        if (f.sx < 0) img = img.flop();
+        // a picture with see-through parts stays PNG; a photo is JPEG
+        const png = !!m.hasAlpha;
+        const { data, info } = await (png ? img.png() : img.flatten({ background: '#FFFFFF' }).jpeg({ quality: 90 })).toBuffer({ resolveWithObject: true });
+        // a linked picture keeps its file's name; one InDesign drew itself (data:) has none
+        const file = /^data:/.test(src) ? '' : src.replace(/^['"]|['"]$/g, '').split('/').pop()!;
+        let name = '';
+        try {
+          name = decodeURIComponent(file).replace(/\.[^.]+$/, '').replace(/_/g, ' ');
+        } catch {
+          name = file;
+        }
+        out.set(key, { name, logo: LOGO_NAME.test(name), data, ext: png ? 'png' : 'jpg', mime: png ? 'image/png' : 'image/jpeg', width: info.width, height: info.height, places: [place] });
+      }
+    }
+    return [...out.values()];
+  }
+
+  /** the page's picture with the glyphs lifted from the render on it (and with `stickers: false`, every frame's graphics too), as JPEG */
+  async background(opts: { stickers?: boolean } = { stickers: true }): Promise<{ data: Buffer; width: number; height: number }> {
     // the page's picture, or a white page 150 dpi wide when the design is all frames
     const base = this.blocks.find((b) => this.isPage(b));
     const pic = base
@@ -392,8 +474,9 @@ export class InDesignExport {
     const { width: W = 0, height: H = 0 } = await sharp(pic).metadata();
     const scale = W / this.pageW;
     const layers: OverlayOptions[] = [];
+    // lines stay drawn in; the frames' other pictures are stickers on the card (see `stickers`), unless the caller bakes them in
     for (const b of this.blocks) {
-      if (b === base) continue;
+      if (b === base || (opts.stickers && !this.isRule(b))) continue;
       for (const src of [b.frame.bg, b.img]) {
         if (!src) continue;
         const w = Math.max(1, Math.round(b.frame.w * scale));
@@ -434,8 +517,19 @@ export class InDesignExport {
    * The template's card. `available` says which "family|weight" the site has (after adding the export's fonts);
    * a text in another falls back to the nearest built-in font.
    */
-  build(opts: { assetId: string; newId: () => string; available: (family: string, weight: number) => boolean }) {
+  build(opts: {
+    assetId: string;
+    newId: () => string;
+    available: (family: string, weight: number) => boolean;
+    /** the page's stickers, saved: under the texts, in the export's order */
+    stickers?: { assetId: string; places: StickerPlace[] }[];
+  }) {
     const report: string[] = [];
+    /** "family weight" of each font a text wants and neither the export nor the site has (it got a built-in font) */
+    const missing = new Set<string>();
+    const images: ImageElement[] = (opts.stickers ?? []).flatMap((s) =>
+      s.places.map((p) => ({ id: opts.newId(), type: 'image' as const, ...p, asset_id: s.assetId, locks: STICKER_LOCKS })),
+    );
     const seen = new Set<string>();
     const content: TextElement[] = this.texts.map((t) => {
       const lines = t.lines.filter(Boolean) as Line[];
@@ -455,9 +549,12 @@ export class InDesignExport {
       const rad = (t.frame.rot * Math.PI) / 180;
       const px = t.frame.x + x0 * Math.cos(rad) - y0 * Math.sin(rad);
       const py = t.frame.y + x0 * Math.sin(rad) + y0 * Math.cos(rad);
-      const own = this.fontFor(st)!;
+      // the export's own font file, or (left out of the export) the family and weight its CSS names: the site may have it
+      const file = this.fontFor(st);
+      const own = file ? { family: file.family, weight: file.weight } : { family: appFamily(st.family), weight: Math.min(900, Math.max(100, Math.round(st.weight / 100) * 100)) };
       const have = opts.available(own.family, own.weight);
-      const font = have ? { family: own.family, weight: own.weight } : fallback(own.family, own.weight);
+      const font = have ? own : fallback(own.family, own.weight);
+      if (!have) missing.add(`${own.family} ${own.weight}`);
       const text = t.lines.map((l) => l?.text ?? '').join('\n');
       const size_pt = Math.round(st.size * 100) / 100;
       const name = label(text, seen);
@@ -484,11 +581,11 @@ export class InDesignExport {
       page: this.page,
       layers: {
         background: { fill: { type: 'solid', color: '#FFFFFF' }, image: { asset_id: opts.assetId, fit: 'cover' }, locks: LOCKED },
-        content,
+        content: [...images, ...content],
         overlay: [],
       },
     };
-    return { canvas, report, glyphs: this.decor.length };
+    return { canvas, report, glyphs: this.decor.length, missingFonts: [...missing] };
   }
 }
 

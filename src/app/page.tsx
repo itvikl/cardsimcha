@@ -225,9 +225,22 @@ function AdminHome() {
       form.set('places', JSON.stringify(newPlaces));
       if (newLabel) form.set('labelId', newLabel);
       form.set('audience', door);
-      const r = await api<{ id: string; ids: string[] }>('/api/templates/import', { method: 'POST', body: form });
+      const r = await api<{ id: string; ids: string[]; fontsAdded: string[]; missingFonts: string[]; stickers: number; logos: number }>(
+        '/api/templates/import',
+        { method: 'POST', body: form },
+      );
+      const notes: string[] = [];
       // an export of several pages makes a draft of each: the first opens, the others wait in the list
-      if (r.ids.length > 1) window.alert(`נוצרו ${r.ids.length} טיוטות, אחת לכל עמוד בייצוא. הראשונה נפתחת עכשיו.`);
+      if (r.ids.length > 1) notes.push(`נוצרו ${r.ids.length} טיוטות, אחת לכל עמוד בייצוא. הראשונה נפתחת עכשיו.`);
+      if (r.stickers || r.logos)
+        notes.push(`נשמרו בספריית התמונות: ${[r.stickers && `${r.stickers} מדבקות (בתיקייה "מדבקות")`, r.logos && `${r.logos} לוגואים (בתיקייה "לוגואים")`].filter(Boolean).join(', ')}. הרקע נשמר בתיקייה "רקעים".`);
+      if (r.fontsAdded.length) notes.push(`גופנים שנוספו לאתר: ${r.fontsAdded.join(', ')}`);
+      // the export left a font out: its texts got a built-in font until the real one is uploaded (or another is picked)
+      if (r.missingFonts.length)
+        notes.push(
+          `חסרים גופנים: ${r.missingFonts.join(', ')}.\nהטקסטים שלהם הוצגו בינתיים בגופן אחר. אפשר להעלות את הגופן בעמוד "גופנים" ולייבא שוב, או לבחור לטקסט גופן אחר בעורך.`,
+        );
+      if (notes.length) window.alert(notes.join('\n\n'));
       router.push(`/editor/${r.id}`);
     } catch (err) {
       setError((err as Error).message);

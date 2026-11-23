@@ -1,17 +1,23 @@
+import { createHash } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import { createExtractorFromData } from 'node-unrar-js';
 import { addFont, fontFileKey, listFonts } from './data/fonts';
-import { newId } from './data/ids';
-import { addImage, assetFileKey, createCategory, listCategories } from './data/library';
+import { newId, stableId } from './data/ids';
+import { addImage, assetFileKey, createCategory, getImage, listCategories } from './data/library';
 import { createTemplate } from './data/projects';
 import { files } from './files';
 import { FONT_MIME, parseFont } from './font-file';
 import { BUILTIN_FONTS } from './fonts';
-import { ExportError, InDesignExport, exportFiles, exportPages } from './indesignImport';
+import { ExportError, InDesignExport, exportFiles, exportPages, type Sticker } from './indesignImport';
 import type { Audience } from './categories';
 import { validateDoc } from './canvas';
 
-const CATEGORY = 'עיצובים מיובאים';
+/** the library folders an import files its pictures in (made the first time; the site's backgrounds folder is רקעים) */
+const FOLDERS = {
+  background: { name: 'רקעים', description: 'רקעים לעיצובים' },
+  sticker: { name: 'מדבקות', description: 'מדבקות ועיטורים' },
+  logo: { name: 'לוגואים', description: 'לוגואים מעיצובים שיובאו' },
+} as const;
 
 /** the files of a .zip or .rar, by path */
 export async function unpack(data: Buffer, fileName: string): Promise<[string, Buffer][]> {
@@ -37,13 +43,33 @@ export async function unpack(data: Buffer, fileName: string): Promise<[string, B
   throw new ExportError(`${fileName}: יש להעלות ZIP או RAR של ייצוא HTML מ-InDesign`);
 }
 
-/** the shared category that keeps imported backgrounds, made the first time */
-async function importCategoryId(): Promise<string> {
-  const made = await createCategory(CATEGORY, 'רקעים של עיצובים שיובאו מ-InDesign');
+/** a library folder by name, made the first time */
+async function folderId(f: { name: string; description: string }): Promise<string> {
+  const made = await createCategory(f.name, f.description);
   if (made) return made.id;
-  const found = (await listCategories()).find((c) => c.name === CATEGORY);
-  if (!found) throw new Error('import category missing');
+  const found = (await listCategories()).find((c) => c.name === f.name);
+  if (!found) throw new Error(`library folder ${f.name} missing`);
   return found.id;
+}
+
+/**
+ * A picture in the library, once: its id comes from its pixels, so the same picture in another page or another import
+ * (a re-import of the same file) is the one already there.
+ */
+async function savePicture(
+  s: Pick<Sticker, 'data' | 'ext' | 'mime' | 'width' | 'height'>,
+  folder: string,
+  name: string,
+): Promise<{ id: string; added: boolean }> {
+  const id = stableId(`indesign-picture:${createHash('sha256').update(s.data).digest('hex')}`);
+  if (await getImage(id)) return { id, added: false };
+  const file = `${id}.${s.ext}`;
+  await files.put(assetFileKey(file), s.data, s.mime);
+  if (!(await addImage({ id, categoryId: folder, name, file, width: s.width, height: s.height, metadata: { importedFrom: 'indesign-html' } }))) {
+    await files.remove([assetFileKey(file)]);
+    throw new Error('saving a picture failed');
+  }
+  return { id, added: true };
 }
 
 /**
@@ -53,7 +79,10 @@ async function importCategoryId(): Promise<string> {
 export async function importInDesign(
   entries: [string, Buffer][],
   input: { name: string; topic?: string; audience?: Audience; places?: string[]; labelId?: string | null },
-): Promise<{ ids: string[]; texts: number; fontsAdded: string[]; report: string[] } | { conflict: string }> {
+): Promise<
+  | { ids: string[]; texts: number; fontsAdded: string[]; missingFonts: string[]; stickers: number; logos: number; report: string[] }
+  | { conflict: string }
+> {
   const exported = exportFiles(entries);
   // every page first, so a page that doesn't read stops the import before anything is saved
   const pages = exportPages(exported)
@@ -82,24 +111,29 @@ export async function importInDesign(
     } else await files.remove([fileKey]);
   }
 
-  const categoryId = await importCategoryId();
+  const backgrounds = await folderId(FOLDERS.background);
   const ids: string[] = [];
   const report: string[] = [];
+  const missingFonts = new Set<string>();
+  const saved = { stickers: 0, logos: 0 };
   let texts = 0;
+  let unnamed = 0;
   for (const [i, page] of pages.entries()) {
     const name = pages.length > 1 ? `${input.name} · ${i + 1}` : input.name;
+    // the page's pictures: logos with the logos, the rest with the stickers, each one movable on the card
+    const stickers = [];
+    for (const s of await page.stickers()) {
+      const folder = await folderId(s.logo ? FOLDERS.logo : FOLDERS.sticker);
+      const { id, added } = await savePicture(s, folder, s.name || `${input.name} · ${++unnamed}`);
+      if (added) saved[s.logo ? 'logos' : 'stickers']++;
+      stickers.push({ assetId: id, places: s.places });
+    }
     const bg = await page.background();
-    const assetId = newId();
-    const built = page.build({ assetId, newId, available: (family, weight) => have.has(`${family}|${weight}`) || builtin(family, weight) });
+    const { id: assetId } = await savePicture({ ...bg, ext: 'jpg', mime: 'image/jpeg' }, backgrounds, name);
+    const built = page.build({ assetId, newId, stickers, available: (family, weight) => have.has(`${family}|${weight}`) || builtin(family, weight) });
+    built.missingFonts.forEach((f) => missingFonts.add(f));
     const canvas = validateDoc(built.canvas);
     if (!canvas) throw new ExportError(`לא הצלחנו לבנות תבנית מעמוד ${i + 1}`);
-    const fileName = `${assetId}.jpg`;
-    await files.put(assetFileKey(fileName), bg.data, 'image/jpeg');
-    const asset = await addImage({ id: assetId, categoryId, name, file: fileName, width: bg.width, height: bg.height, metadata: { importedFrom: 'indesign-html' } });
-    if (!asset) {
-      await files.remove([assetFileKey(fileName)]);
-      throw new Error('saving the background failed');
-    }
     const result = await createTemplate({
       name,
       topic: input.topic ?? '',
@@ -113,5 +147,5 @@ export async function importInDesign(
     texts += canvas.layers.content.length;
     report.push(...(pages.length > 1 ? [`— ${name}`] : []), ...built.report);
   }
-  return { ids, texts, fontsAdded, report };
+  return { ids, texts, fontsAdded, missingFonts: [...missingFonts], ...saved, report };
 }
