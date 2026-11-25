@@ -3,6 +3,7 @@ import { requireUser } from '@/lib/auth';
 import { composeAds, type DesignChoice } from '@/lib/agent/compose';
 import { CAMPAIGN_TRADES, familyOf, sizeLabel, sizeRank } from '@/lib/campaign';
 import { allElements } from '@/lib/canvas';
+import { AGENT_ENABLED } from '@/lib/config';
 import { listPublishedTemplates } from '@/lib/data/projects';
 import { UNFINISHED } from '@/lib/designNames';
 import type { CanvasDoc } from '@/lib/types';
@@ -29,6 +30,8 @@ const hintOf = (canvas: CanvasDoc) =>
  * Only facts the owner gave reach the words (composeAds keeps to them).
  */
 export async function POST(req: Request) {
+  // on a server with no model key the writer can't run: say so plainly rather than fail after a wait
+  if (!AGENT_ENABLED) return NextResponse.json({ error: 'הכנת קמפיינים תיפתח כאן בקרוב.', closed: true }, { status: 503 });
   const user = await requireUser();
   if (user instanceof Response) return user;
   const body = await req.json().catch(() => null);

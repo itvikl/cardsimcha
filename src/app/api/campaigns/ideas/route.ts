@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { suggestIdeas } from '@/lib/agent/ideas';
 import { CAMPAIGN_TRADES } from '@/lib/campaign';
+import { AGENT_ENABLED } from '@/lib/config';
 import { inDays, nextHolidays } from '@/lib/holidays';
 import { fallbackIdeas, type Idea } from '@/lib/ideas';
 
@@ -26,6 +27,8 @@ function seasonNow() {
 export async function GET(req: Request) {
   const trade = new URL(req.url).searchParams.get('trade') ?? '';
   if (!CAMPAIGN_TRADES.includes(trade)) return NextResponse.json({ error: 'לתחום הזה עוד אין קמפיינים' }, { status: 400 });
+  // no model on this server: the fixed ideas, without trying (and waiting) every time
+  if (!AGENT_ENABLED) return NextResponse.json({ ideas: fallbackIdeas(trade), fresh: false });
   const season = seasonNow();
   const key = `${trade}|${season.day}|2`;
   const have = kept.get(key);
