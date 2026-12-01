@@ -89,18 +89,6 @@ export default function TemplatePage({ params }: { params: Promise<{ id: string 
             <h1 style={{ margin: '4px 0 0', fontSize: 'clamp(34px, 5vw, 56px)', lineHeight: 1.08 }}>{tpl.name}</h1>
             {typeof tpl.price === 'number' && <p style={{ margin: '10px 0 0', fontSize: 24, fontWeight: 700 }}>{formatPrice(tpl.price)}</p>}
           </div>
-          {(tpl.fields.length > 0 || tpl.canSwapBackground) && (
-            <div>
-              <p className="panel-title">מה אפשר לשנות בכרטיס</p>
-              <ul className="chips">
-                {tpl.fields.map((f, i) => (
-                  <li key={i}>{f}</li>
-                ))}
-                <li>צבע ומיקום הטקסטים</li>
-                {tpl.canSwapBackground && <li>רקע</li>}
-              </ul>
-            </div>
-          )}
           {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
           <div>
             <button className="btn primary xl" onClick={start} disabled={busy}>
