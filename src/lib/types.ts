@@ -32,7 +32,19 @@ export type Locks = {
   delete: boolean;
   /** change its colour */
   style: boolean;
+  /**
+   * More the customer may change, beyond the four above: 'all' opens the element entirely (as the author
+   * edits it, with the four above all on); a list opens only those features. Unset: nothing more.
+   */
+  extra?: 'all' | Feature[];
 };
+
+/**
+ * A feature an author may open to customers, one element at a time (Locks.extra).
+ * text: font (family and weight), size (and shrink to fit), arc, align, spacing (letters and lines), effects (shadow, outline, foil);
+ * shape: fill (gradients too), corners, opacity; image: crop, mask; background: fill (gradients too).
+ */
+export type Feature = 'font' | 'size' | 'arc' | 'align' | 'spacing' | 'effects' | 'fill' | 'corners' | 'opacity' | 'crop' | 'mask';
 
 /**
  * Shown to the customer as a form field; `variable` names it for batch fill and the generator.

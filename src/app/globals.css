@@ -1023,3 +1023,8 @@ label.field, .field { display: grid; gap: 6px; font-size: 14px; color: var(--mut
 .thumb-check input { width: 24px; height: 24px; margin: 0; cursor: pointer; }
 .thumb.chosen, .card.chosen { outline: 3px solid var(--brand-2); outline-offset: -3px; }
 .card > .thumb-check { top: 14px; inset-inline-start: 14px; }
+
+/* a customer's design options under a field (features the author opened) */
+.field-more { border-top: 1px dashed var(--line, #ddd); padding-top: 6px; }
+.field-more > summary { cursor: pointer; font-size: 14px; color: var(--muted, #555); list-style: revert; }
+.field-more[open] > summary { color: inherit; font-weight: 600; }

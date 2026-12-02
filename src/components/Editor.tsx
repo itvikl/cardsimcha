@@ -8,10 +8,15 @@ import type Konva from 'konva';
 import {
   addElement as addTo,
   allElements,
+  allows,
+  FEATURE_LABELS,
+  features,
+  FEATURES_OF,
   findElement,
   moveInLayer,
   moveTo,
   moveToLayer,
+  OPEN,
   PAGE_PRESETS,
   removeElement,
   replaceElement,
@@ -44,6 +49,7 @@ import type {
   CanvasDoc,
   CanvasElement,
   Category,
+  Feature,
   Field,
   Fill,
   ImageAsset,
@@ -51,6 +57,7 @@ import type {
   LayerName,
   Locks,
   Project,
+  ShapeElement,
   TextElement,
 } from '@/lib/types';
 
@@ -193,6 +200,7 @@ function LockInspector({
   locks,
   field,
   allowed,
+  kind,
   detailOption,
   onChange,
   children,
@@ -200,29 +208,60 @@ function LockInspector({
   locks: Locks;
   field?: Field;
   allowed: (keyof Locks)[];
+  /** which features the element has to open (FEATURES_OF) */
+  kind: CanvasElement['type'] | 'background';
   /** a text can be the customer's own detail, kept when they swap a wording */
   detailOption?: boolean;
   onChange: (patch: { locks?: Locks; field?: Field | undefined }, key?: string) => void;
   children?: React.ReactNode;
 }) {
-  const customer = locks.content || locks.style || locks.transform || locks.delete;
+  const all = locks.extra === 'all';
+  const kindFeatures = FEATURES_OF[kind];
+  const picked = features({ type: kind === 'background' ? undefined : kind, locks });
+  const customer = locks.content || locks.style || locks.transform || locks.delete || picked.length > 0;
+  /** a field exists only while the customer may do something with the element */
+  const set = (next: Locks) => {
+    const open = next.content || next.style || next.transform || next.delete || next.extra === 'all' || (next.extra?.length ?? 0) > 0;
+    onChange({ locks: next, field: open ? (field ?? { label: '' }) : undefined });
+  };
   return (
     <div className="card" style={{ display: 'grid', gap: 8, padding: 12 }}>
       <h3 className="panel-title" style={{ margin: 0 }}>הלקוח יכול</h3>
-      {LOCK_LABELS.filter(([k]) => allowed.includes(k)).map(([k, label]) => (
-        <label key={k} className="row" style={{ gap: 8 }}>
-          <input
-            type="checkbox"
-            checked={locks[k]}
-            onChange={(e) => {
-              const next = { ...locks, [k]: e.target.checked };
-              const open = next.content || next.style || next.transform || next.delete;
-              onChange({ locks: next, field: open ? (field ?? { label: '' }) : undefined });
-            }}
-          />
-          <span>{label}</span>
-        </label>
-      ))}
+      <label className="row" style={{ gap: 8 }}>
+        <input
+          type="checkbox"
+          checked={all}
+          // leaving "everything" keeps what it gave, one switch at a time, to narrow down
+          onChange={(e) => set(e.target.checked ? OPEN : { content: true, transform: true, delete: true, style: true, extra: kindFeatures })}
+        />
+        <strong>לשנות הכל (כמו בעריכה שלך)</strong>
+      </label>
+      {!all && (
+        <>
+          {LOCK_LABELS.filter(([k]) => allowed.includes(k)).map(([k, label]) => (
+            <label key={k} className="row" style={{ gap: 8 }}>
+              <input type="checkbox" checked={!!locks[k]} onChange={(e) => set({ ...locks, [k]: e.target.checked })} />
+              <span>{label}</span>
+            </label>
+          ))}
+          {kindFeatures.length > 0 && <span className="status">ועוד:</span>}
+          {kindFeatures.map((f) => (
+            <label key={f} className="row" style={{ gap: 8 }}>
+              <input
+                type="checkbox"
+                checked={picked.includes(f)}
+                onChange={(e) => {
+                  const extra = kindFeatures.filter((x) => (x === f ? e.target.checked : picked.includes(x)));
+                  const { extra: _old, ...rest } = locks;
+                  void _old;
+                  set(extra.length ? { ...rest, extra } : rest);
+                }}
+              />
+              <span>{FEATURE_LABELS[f]}</span>
+            </label>
+          ))}
+        </>
+      )}
       {customer && (
         <>
           <label className="field">
@@ -946,16 +985,19 @@ export default function Editor({ id }: { id: string }) {
   const full = canManage && !preview;
   const bg = doc.layers.background;
   const elements = allElements(doc);
-  const swappables = elements.filter((e): e is ImageElement => e.type === 'image' && e.locks.content);
-  const textFields = elements.filter((e): e is TextElement => e.type === 'text' && (e.locks.content || e.locks.style));
-  const bgChoice = bg.locks.content || bg.locks.style;
+  const swappables = elements.filter((e): e is ImageElement => e.type === 'image' && (e.locks.content || features(e).length > 0));
+  const textFields = elements.filter((e): e is TextElement => e.type === 'text' && (e.locks.content || e.locks.style || features(e).length > 0));
+  const shapeFields = elements.filter((e): e is ShapeElement => e.type === 'shape' && (e.locks.style || features(e).length > 0));
+  const bgChoice = bg.locks.content || bg.locks.style || allows(bg, 'fill');
   const custTabs = [
     { id: 'text' as const, label: 'פרטים', show: textFields.length > 0 },
-    { id: 'look' as const, label: 'רקע ותמונות', show: bgChoice || swappables.length > 0 },
+    { id: 'look' as const, label: 'רקע ותמונות', show: bgChoice || swappables.length > 0 || shapeFields.length > 0 },
     { id: 'ai' as const, label: 'עוזר AI', show: canAgent && (textFields.length > 0 || swappables.length > 0 || bgChoice) },
   ].filter((x) => x.show);
   const openTab = custTabs.find((x) => x.id === custTab)?.id ?? custTabs[0]?.id;
   const textEl = selected?.type === 'text' ? selected : null;
+  /** what the frame on the card holds: the author's selection, or the customer's field */
+  const trEl = full ? selected : activeField ? (findElement(doc, activeField)?.el ?? null) : null;
   const textFamily = textEl ? families.find((f) => f.family === textEl.font.family) : undefined;
   const textWeights = textEl ? [...new Set([...(textFamily?.weights ?? []), textEl.font.weight])].sort((a, b) => a - b) : [];
   const updateText = (patch: Partial<TextElement>, key?: string) => selected && patchElement(selected.id, patch, key);
@@ -983,6 +1025,14 @@ export default function Editor({ id }: { id: string }) {
     // customers may drag what its transform lock allows; the server checks it again on save
     const draggable = (full && !pinned) || (!full && el.locks.transform);
     const onChange = (patch: Partial<CanvasElement>) => patchElement(el.id, patch);
+    /** a customer's click: the field's frame on the card, and its place in the side panel */
+    const focusField = () => {
+      if (!(el.locks.content || el.locks.style || el.locks.transform || features(el).length > 0)) return;
+      setActiveField(el.id);
+      const area = fieldRefs.current[el.id];
+      if (area) area.focus({ preventScroll: false });
+      else document.getElementById(`card-${el.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
     const transformEnd = (e: Konva.KonvaEventObject<Event>, withHeight: boolean) => {
       const n = e.target;
       const w = n.width() * n.scaleX();
@@ -999,7 +1049,7 @@ export default function Editor({ id }: { id: string }) {
           asset={assetById.get(el.asset_id)}
           draggable={draggable}
           listening={!pinned}
-          onSelect={onSelect}
+          onSelect={onSelect ?? focusField}
           onChange={onChange}
         />
       );
@@ -1017,18 +1067,13 @@ export default function Editor({ id }: { id: string }) {
           {...shapeLook(el, PX)}
           draggable={draggable}
           listening={!pinned}
-          onMouseDown={onSelect}
-          onTap={onSelect}
+          onMouseDown={onSelect ?? focusField}
+          onTap={onSelect ?? focusField}
           onDragEnd={VIA_LAYER}
           onTransformEnd={(e) => transformEnd(e, true)}
         />
       );
     }
-    const focusField = () => {
-      if (!el.locks.content && !el.locks.style) return;
-      setActiveField(el.id);
-      fieldRefs.current[el.id]?.focus({ preventScroll: false });
-    };
     // what a text takes the same, straight or on an arc
     const textNode = {
       id: el.id,
@@ -1403,6 +1448,153 @@ export default function Editor({ id }: { id: string }) {
     );
   };
 
+  /**
+   * The controls of what an element's features change: the author sees them all, a customer only those the
+   * author opened (Locks.extra). The server takes from a customer only what is opened (applyEdits).
+   */
+  const featureControls = (el: CanvasElement, can: (f: Feature) => boolean, forCustomer: boolean) => {
+    const upd = (patch: Partial<CanvasElement>, key?: string) => patchElement(el.id, patch, key && `${key}:${el.id}`);
+    if (el.type === 'text') {
+      const t = el;
+      const fam = families.find((f) => f.family === t.font.family);
+      const spacing = can('spacing');
+      return (
+        <>
+          {forCustomer && can('font') && (
+            <div className="row" style={{ alignItems: 'end' }}>
+              <label className="field" style={{ flex: 1 }}>
+                גופן
+                <select value={t.font.family} style={{ fontFamily: `"${t.font.family}"` }} onChange={(e) => setFamily(t, e.target.value)}>
+                  {[...(fam ? [] : [t.font.family]), ...families.map((f) => f.family)].map((f) => (
+                    <option key={f} value={f} style={{ fontFamily: `"${f}"` }}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="row" style={{ gap: 6 }}>
+                <input type="checkbox" checked={t.font.weight >= 600} onChange={() => toggleBold(t)} />
+                <span>מודגש</span>
+              </label>
+            </div>
+          )}
+          {forCustomer && can('size') &&
+            slider('גודל (pt)', t.font.size_pt, 6, 120, 1, (v) => upd({ font: { ...t.font, size_pt: v } }, 'size'))}
+          {forCustomer && can('align') && (
+            <div className="seg" role="group" aria-label="יישור">
+              {(['right', 'center', 'left'] as const).map((a) => (
+                <button key={a} type="button" aria-pressed={t.align === a} onClick={() => upd({ align: a })}>
+                  {a === 'right' ? 'ימין' : a === 'center' ? 'מרכז' : 'שמאל'}
+                </button>
+              ))}
+            </div>
+          )}
+          {(spacing || can('arc') || can('size')) && !forCustomer && <h3 className="panel-title">ריווח וקשת</h3>}
+          {spacing && slider('בין אותיות (pt)', t.font.letter_spacing ?? 0, -5, 30, 0.5, (v) => upd({ font: { ...t.font, letter_spacing: v || undefined } }, 'ls'))}
+          {spacing && slider('בין שורות', t.font.line_height ?? LINE_HEIGHT, 0.8, 2.5, 0.05, (v) => upd({ font: { ...t.font, line_height: v } }, 'lh'))}
+          {can('arc') && slider('קשת (מינוס: חיוך)', t.arc ?? 0, -100, 100, 1, (v) => upd({ arc: v || undefined }, 'arc'))}
+          {can('size') && (
+            <label className="row" style={{ gap: 8 }}>
+              <input type="checkbox" checked={t.fit === 'shrink'} onChange={(e) => upd({ fit: e.target.checked ? 'shrink' : undefined })} />
+              <span>להקטין עד שכל שורה נכנסת ברוחב</span>
+            </label>
+          )}
+          {can('effects') && (
+            <>
+              {!forCustomer && <h3 className="panel-title">אפקטים</h3>}
+              <div className="seg" role="group" aria-label="מילוי">
+                {([undefined, 'gold', 'silver'] as const).map((f) => (
+                  <button key={f ?? 'flat'} type="button" aria-pressed={t.foil === f} onClick={() => upd({ foil: f })}>
+                    {f === 'gold' ? 'רדיד זהב' : f === 'silver' ? 'רדיד כסף' : 'צבע רגיל'}
+                  </button>
+                ))}
+              </div>
+              <label className="row" style={{ gap: 8 }}>
+                <input type="checkbox" checked={!!t.shadow} onChange={(e) => upd({ shadow: e.target.checked || undefined })} />
+                <span>צל</span>
+              </label>
+              <label className="row" style={{ gap: 8 }}>
+                <input type="checkbox" checked={!!t.stroke} onChange={(e) => upd({ stroke: e.target.checked ? { color: '#FFFFFF', width_mm: 0.3 } : undefined })} />
+                <span>קו מתאר</span>
+              </label>
+              {t.stroke && (
+                <div className="row" style={{ alignItems: 'end' }}>
+                  <label className="field">
+                    צבע הקו
+                    <input type="color" value={t.stroke.color} onChange={(e) => upd({ stroke: { ...t.stroke!, color: e.target.value } }, 'stroke')} />
+                  </label>
+                  {slider('עובי (מ״מ)', t.stroke.width_mm, 0.05, 2, 0.05, (v) => upd({ stroke: { ...t.stroke!, width_mm: v } }, 'stroke'))}
+                </div>
+              )}
+            </>
+          )}
+        </>
+      );
+    }
+    if (el.type === 'shape') {
+      const sh = el;
+      return (
+        <>
+          {can('fill') && fillEditor(sh.fill, (fill, key) => upd({ fill }, key))}
+          {can('corners') &&
+            slider('פינות מעוגלות (מ״מ)', sh.corner_radius_mm ?? 0, 0, Math.min(sh.w_mm, sh.h_mm) / 2, 0.5, (v) => upd({ corner_radius_mm: v || undefined }, 'radius'))}
+          {can('opacity') && slider('אטימות', sh.opacity ?? 1, 0.05, 1, 0.05, (v) => upd({ opacity: v === 1 ? undefined : v }, 'opacity'))}
+        </>
+      );
+    }
+    const im = el;
+    return (
+      <>
+        {can('mask') && (
+          <div className="seg" role="group" aria-label="מסכה">
+            {([undefined, 'circle', 'rounded', 'arch'] as const).map((m) => (
+              <button key={m ?? 'none'} type="button" aria-pressed={im.mask === m} onClick={() => upd({ mask: m })}>
+                {m === 'circle' ? 'עיגול' : m === 'rounded' ? 'פינות' : m === 'arch' ? 'קשת' : 'מלבן'}
+              </button>
+            ))}
+          </div>
+        )}
+        {can('crop') && (
+          <>
+            <label className="row" style={{ gap: 8 }}>
+              <input type="checkbox" checked={!!im.crop} onChange={(e) => upd({ crop: e.target.checked ? { zoom: 1, x: 0, y: 0 } : undefined })} />
+              <span>חיתוך: התמונה ממלאת את המסגרת בלי להימתח</span>
+            </label>
+            {im.crop && (
+              <>
+                {slider('קירוב', im.crop.zoom, 1, 4, 0.05, (v) => upd({ crop: { ...im.crop!, zoom: v } }, 'crop'))}
+                {slider('ימינה ושמאלה', im.crop.x, -1, 1, 0.02, (v) => upd({ crop: { ...im.crop!, x: v } }, 'crop'))}
+                {slider('למעלה ולמטה', im.crop.y, -1, 1, 0.02, (v) => upd({ crop: { ...im.crop!, y: v } }, 'crop'))}
+              </>
+            )}
+          </>
+        )}
+      </>
+    );
+  };
+  const everything = () => true;
+  /** a free-design template: every element and the background opened entirely, each with its field */
+  const openEverything = () =>
+    change((d) => {
+      const open = (e: CanvasElement): CanvasElement => ({ ...e, locks: OPEN, field: e.field ?? { label: nameOf(e) } });
+      return {
+        ...d,
+        layers: {
+          background: { ...d.layers.background, locks: OPEN, field: d.layers.background.field ?? { label: 'רקע' } },
+          content: d.layers.content.map(open),
+          overlay: d.layers.overlay.map(open),
+        },
+      };
+    });
+  /** a customer's design options for one element, folded under its field */
+  const customerOptions = (el: CanvasElement) =>
+    features(el).length > 0 && (
+      <details className="field-more">
+        <summary>{el.type === 'text' ? 'עיצוב הטקסט' : el.type === 'image' ? 'עיצוב התמונה' : 'עיצוב הצורה'}</summary>
+        <div style={{ display: 'grid', gap: 8, paddingTop: 8 }}>{featureControls(el, (f) => allows(el, f), true)}</div>
+      </details>
+    );
+
   return (
     <div className={'editor-wrap studio' + (full ? ' author' : '')}>
       <div className="editor-bar">
@@ -1543,7 +1735,7 @@ export default function Editor({ id }: { id: string }) {
               <p className="status">בתבנית הזו אין שדות לעריכה.</p>
             ) : (
               openTab === 'text' && textFields.map((f) => (
-                <div key={f.id} className={'field field-card' + (aiTouched.has(f.id) ? ' ai-touched' : '')}>
+                <div key={f.id} id={`card-${f.id}`} className={'field field-card' + (aiTouched.has(f.id) ? ' ai-touched' : '')}>
                   <span className="field-chip" aria-hidden="true" data-light={isLightHex(f.font.color)} style={{ color: f.font.color, fontFamily: `'${f.font.family}', serif` }}>
                     Aa
                   </span>
@@ -1569,6 +1761,7 @@ export default function Editor({ id }: { id: string }) {
                       onChange={(e) => patchElement(f.id, { text: e.target.value }, 'text:' + f.id)}
                     />
                   )}
+                  {customerOptions(f)}
                   {f.locks.delete && (
                     <button type="button" className="btn small" onClick={() => change((d) => removeElement(d, f.id))}>
                       הסרה מהכרטיס
@@ -1597,20 +1790,46 @@ export default function Editor({ id }: { id: string }) {
                     'background',
                   )}
                 </div>
+                {allows(bg, 'fill') && !(bg.locks.content && bg.image) && fillEditor(bg.fill, (fill, key) => patchBackground({ fill }, key && 'bg' + key))}
               </div>
             )}
             {openTab === 'look' && swappables.map((el) => (
-              <div key={el.id} className={'field field-card' + (aiTouched.has(el.id) ? ' ai-touched' : '')} style={{ order: -1 }}>
+              <div key={el.id} id={`card-${el.id}`} className={'field field-card' + (aiTouched.has(el.id) ? ' ai-touched' : '')} style={{ order: -1 }}>
                 <span className="field-label">{el.field?.label || 'תמונה'}</span>
-                {imagePicker(el.swap_collection_id, el.colorOverride ? undefined : el.asset_id, (img) => patchElement(el.id, { asset_id: img.id, colorOverride: undefined }))}
+                {el.locks.content && (
+                  <>
+                    {imagePicker(el.swap_collection_id, el.colorOverride ? undefined : el.asset_id, (img) => patchElement(el.id, { asset_id: img.id, colorOverride: undefined }))}
+                    <div className="field-head">
+                      <span>או צבע אחיד</span>
+                      {colorSwatches(BG_SWATCHES, el.colorOverride, `צבע אחיד: ${el.field?.label || 'תמונה'}`, (c) => patchElement(el.id, { colorOverride: c }, 'bgcolor:' + el.id), el.id)}
+                    </div>
+                  </>
+                )}
+                {customerOptions(el)}
+                {el.locks.delete && (
+                  <button type="button" className="btn small" onClick={() => change((d) => removeElement(d, el.id))}>
+                    הסרה מהכרטיס
+                  </button>
+                )}
+              </div>
+            ))}
+            {openTab === 'look' && shapeFields.map((el) => (
+              <div key={el.id} id={`card-${el.id}`} className={'field field-card' + (aiTouched.has(el.id) ? ' ai-touched' : '')} style={{ order: -1 }}>
                 <div className="field-head">
-                  <span>או צבע אחיד</span>
-                  {colorSwatches(BG_SWATCHES, el.colorOverride, `צבע אחיד: ${el.field?.label || 'תמונה'}`, (c) => patchElement(el.id, { colorOverride: c }, 'bgcolor:' + el.id), el.id)}
+                  <span className="field-label">{el.field?.label || 'צורה'}</span>
+                  {el.locks.style &&
+                    colorSwatches(BG_SWATCHES, el.fill.color, `צבע: ${el.field?.label || 'צורה'}`, (c) => patchElement(el.id, { fill: { type: 'solid', color: c } }, 'color:' + el.id), el.id)}
                 </div>
+                {customerOptions(el)}
+                {el.locks.delete && (
+                  <button type="button" className="btn small" onClick={() => change((d) => removeElement(d, el.id))}>
+                    הסרה מהכרטיס
+                  </button>
+                )}
               </div>
             ))}
             <footer className="panel-foot">
-              {textFields.some((f) => f.locks.transform) && <p>אפשר לגרור טקסט בכרטיס כדי לשנות את מיקומו.</p>}
+              {elements.some((f) => f.locks.transform) && <p>אפשר לגרור טקסט בכרטיס כדי לשנות את מיקומו.</p>}
               <p>שינויים נשמרים אוטומטית. כשמסיימים אפשר להוריד את הכרטיס כקובץ תמונה.</p>
             </footer>
           </aside>
@@ -1821,6 +2040,7 @@ export default function Editor({ id }: { id: string }) {
                   locks={bg.locks}
                   field={bg.field}
                   allowed={['content', 'style']}
+                  kind="background"
                   onChange={(p, key) =>
                     change((d) => {
                       const next = { ...d.layers.background, ...p };
@@ -2023,15 +2243,16 @@ export default function Editor({ id }: { id: string }) {
                 )}
                 <Transformer
                   ref={trRef}
-                  resizeEnabled={canManage}
-                  rotateEnabled={canManage}
+                  // a customer resizes and turns what the element's transform lock allows (the server checks it again)
+                  resizeEnabled={full || !!trEl?.locks.transform}
+                  rotateEnabled={full || !!trEl?.locks.transform}
                   borderStroke="#1fb37c"
                   borderStrokeWidth={2}
-                  borderDash={canManage ? undefined : [6, 4]}
-                  padding={canManage ? 0 : 4}
-                  keepRatio={selected?.type === 'image'}
+                  borderDash={full ? undefined : [6, 4]}
+                  padding={full ? 0 : 4}
+                  keepRatio={trEl?.type === 'image'}
                   enabledAnchors={
-                    selected?.type === 'text'
+                    trEl?.type === 'text'
                       ? ['middle-left', 'middle-right']
                       : ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'middle-left', 'middle-right', 'top-center', 'bottom-center']
                   }
@@ -2100,6 +2321,13 @@ export default function Editor({ id }: { id: string }) {
                     <dt>Ctrl + גלגלת</dt><dd>הגדלה</dd>
                     <dt>רווח + גרירה</dt><dd>הזזת התצוגה</dd>
                   </dl>
+                </div>
+                <div className="card" style={{ display: 'grid', gap: 8, padding: 12 }}>
+                  <h3 className="panel-title" style={{ margin: 0 }}>עיצוב חופשי</h3>
+                  <p className="status">פותח ללקוח את כל האלמנטים והרקע, לשנות הכל כמו בעריכה שלך. אפשר לסגור אחר כך אלמנט אחד, או לבטל (Ctrl+Z).</p>
+                  <button type="button" className="btn small" onClick={openEverything}>
+                    לפתוח הכל ללקוח
+                  </button>
                 </div>
               </>
             ) : selIds.length > 1 ? (
@@ -2193,44 +2421,7 @@ export default function Editor({ id }: { id: string }) {
                     <h3 className="panel-title">סגנונות שמורים</h3>
                     <TextStylesPicker text={textEl} onApply={(patch) => updateText(patch)} onError={(m) => push(m, 'error')} />
 
-                    <h3 className="panel-title">ריווח וקשת</h3>
-                    {slider('בין אותיות (pt)', textEl.font.letter_spacing ?? 0, -5, 30, 0.5, (v) => updateText({ font: { ...textEl.font, letter_spacing: v || undefined } }, 'ls:' + textEl.id))}
-                    {slider('בין שורות', textEl.font.line_height ?? LINE_HEIGHT, 0.8, 2.5, 0.05, (v) => updateText({ font: { ...textEl.font, line_height: v } }, 'lh:' + textEl.id))}
-                    {slider('קשת (מינוס: חיוך)', textEl.arc ?? 0, -100, 100, 1, (v) => updateText({ arc: v || undefined }, 'arc:' + textEl.id))}
-                    <label className="row" style={{ gap: 8 }}>
-                      <input type="checkbox" checked={textEl.fit === 'shrink'} onChange={(e) => updateText({ fit: e.target.checked ? 'shrink' : undefined })} />
-                      <span>להקטין עד שכל שורה נכנסת ברוחב</span>
-                    </label>
-
-                    <h3 className="panel-title">אפקטים</h3>
-                    <div className="seg" role="group" aria-label="מילוי">
-                      {([undefined, 'gold', 'silver'] as const).map((f) => (
-                        <button key={f ?? 'flat'} aria-pressed={textEl.foil === f} onClick={() => updateText({ foil: f })}>
-                          {f === 'gold' ? 'רדיד זהב' : f === 'silver' ? 'רדיד כסף' : 'צבע רגיל'}
-                        </button>
-                      ))}
-                    </div>
-                    <label className="row" style={{ gap: 8 }}>
-                      <input type="checkbox" checked={!!textEl.shadow} onChange={(e) => updateText({ shadow: e.target.checked || undefined })} />
-                      <span>צל</span>
-                    </label>
-                    <label className="row" style={{ gap: 8 }}>
-                      <input
-                        type="checkbox"
-                        checked={!!textEl.stroke}
-                        onChange={(e) => updateText({ stroke: e.target.checked ? { color: '#FFFFFF', width_mm: 0.3 } : undefined })}
-                      />
-                      <span>קו מתאר</span>
-                    </label>
-                    {textEl.stroke && (
-                      <div className="row" style={{ alignItems: 'end' }}>
-                        <label className="field">
-                          צבע הקו
-                          <input type="color" value={textEl.stroke.color} onChange={(e) => updateText({ stroke: { ...textEl.stroke!, color: e.target.value } }, 'stroke:' + textEl.id)} />
-                        </label>
-                        {slider('עובי (מ״מ)', textEl.stroke.width_mm, 0.05, 2, 0.05, (v) => updateText({ stroke: { ...textEl.stroke!, width_mm: v } }, 'stroke:' + textEl.id))}
-                      </div>
-                    )}
+                    {featureControls(textEl, everything, false)}
 
                     <label className="field">
                       חלק בנוסח
@@ -2246,39 +2437,14 @@ export default function Editor({ id }: { id: string }) {
 
                 {selected.type === 'shape' && (
                   <>
-                    {fillEditor(selected.fill, (fill, key) => patchElement(selected.id, { fill }, key && key + ':' + selected.id))}
-                    {slider('פינות מעוגלות (מ״מ)', selected.corner_radius_mm ?? 0, 0, Math.min(selected.w_mm, selected.h_mm) / 2, 0.5, (v) =>
-                      patchElement(selected.id, { corner_radius_mm: v || undefined }, 'radius:' + selected.id),
-                    )}
-                    {slider('אטימות', selected.opacity ?? 1, 0.05, 1, 0.05, (v) => patchElement(selected.id, { opacity: v === 1 ? undefined : v }, 'opacity:' + selected.id))}
+                    {featureControls(selected, everything, false)}
                   </>
                 )}
 
                 {selected.type === 'image' && (
                   <>
                     <p className="status">{assetById.get(selected.asset_id)?.name ?? 'התמונה נמחקה מהתיקייה'}</p>
-                    <div className="seg" role="group" aria-label="מסכה">
-                      {([undefined, 'circle', 'rounded', 'arch'] as const).map((m) => (
-                        <button key={m ?? 'none'} aria-pressed={selected.mask === m} onClick={() => patchElement(selected.id, { mask: m })}>
-                          {m === 'circle' ? 'עיגול' : m === 'rounded' ? 'פינות' : m === 'arch' ? 'קשת' : 'מלבן'}
-                        </button>
-                      ))}
-                    </div>
-                    <label className="row" style={{ gap: 8 }}>
-                      <input
-                        type="checkbox"
-                        checked={!!selected.crop}
-                        onChange={(e) => patchElement(selected.id, { crop: e.target.checked ? { zoom: 1, x: 0, y: 0 } : undefined })}
-                      />
-                      <span>חיתוך: התמונה ממלאת את המסגרת בלי להימתח</span>
-                    </label>
-                    {selected.crop && (
-                      <>
-                        {slider('קירוב', selected.crop.zoom, 1, 4, 0.05, (v) => patchElement(selected.id, { crop: { ...selected.crop!, zoom: v } }, 'crop:' + selected.id))}
-                        {slider('ימינה ושמאלה', selected.crop.x, -1, 1, 0.02, (v) => patchElement(selected.id, { crop: { ...selected.crop!, x: v } }, 'crop:' + selected.id))}
-                        {slider('למעלה ולמטה', selected.crop.y, -1, 1, 0.02, (v) => patchElement(selected.id, { crop: { ...selected.crop!, y: v } }, 'crop:' + selected.id))}
-                      </>
-                    )}
+                    {featureControls(selected, everything, false)}
                   </>
                 )}
 
@@ -2286,6 +2452,7 @@ export default function Editor({ id }: { id: string }) {
                   locks={selected.locks}
                   field={selected.field}
                   allowed={['content', 'style', 'transform', 'delete'].filter((k) => !(k === 'style' && selected.type === 'image')) as (keyof Locks)[]}
+                  kind={selected.type}
                   detailOption={selected.type === 'text'}
                   onChange={(p, key) => {
                     const next = { ...p };

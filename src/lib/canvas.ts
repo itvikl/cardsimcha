@@ -1,4 +1,4 @@
-import type { BackgroundLayer, CanvasDoc, CanvasElement, Field, Fill, LayerName, Locks, TextElement, WordingPart } from './types';
+import type { BackgroundLayer, CanvasDoc, CanvasElement, Feature, Field, Fill, LayerName, Locks, TextElement, WordingPart } from './types';
 
 export const PAGE_PRESETS = [
   { id: 'a4', label: 'A4 לאורך', width_mm: 210, height_mm: 297 },
@@ -87,7 +87,41 @@ export function moveToLayer(d: CanvasDoc, id: string, layer: LayerName): CanvasD
 }
 
 /** what the customer sees as a form: elements whose content or colour they may change */
-export const customerFields = (d: CanvasDoc) => allElements(d).filter((e) => e.locks.content || e.locks.style);
+export const customerFields = (d: CanvasDoc) => allElements(d).filter((e) => e.locks.content || e.locks.style || features(e).length > 0);
+
+// ---- features an author opens to customers (Locks.extra) ------------------------------------
+
+/** an element the customer may change entirely, as the author does */
+export const OPEN: Locks = { content: true, transform: true, delete: true, style: true, extra: 'all' };
+export const ALL_FEATURES: Feature[] = ['font', 'size', 'arc', 'align', 'spacing', 'effects', 'fill', 'corners', 'opacity', 'crop', 'mask'];
+/** the features each kind of element has; the background has its fill */
+export const FEATURES_OF: Record<CanvasElement['type'] | 'background', Feature[]> = {
+  text: ['font', 'size', 'arc', 'align', 'spacing', 'effects'],
+  shape: ['fill', 'corners', 'opacity'],
+  image: ['crop', 'mask'],
+  background: ['fill'],
+};
+export const FEATURE_LABELS: Record<Feature, string> = {
+  font: 'גופן ומודגש',
+  size: 'גודל הטקסט',
+  arc: 'קשת',
+  align: 'יישור',
+  spacing: 'ריווח אותיות ושורות',
+  effects: 'אפקטים (צל, קו מתאר, רדיד)',
+  fill: 'מילוי ומעבר צבע',
+  corners: 'פינות מעוגלות',
+  opacity: 'אטימות',
+  crop: 'חיתוך וקירוב',
+  mask: 'צורת המסגרת',
+};
+
+/** the features of `e` its customer may change ('all' gives every feature its kind has) */
+export function features(e: { type?: CanvasElement['type']; locks: Locks }): Feature[] {
+  const kind = FEATURES_OF[e.type ?? 'background'];
+  const x = e.locks.extra;
+  return x === 'all' ? kind : (x ?? []).filter((f) => kind.includes(f));
+}
+export const allows = (e: { type?: CanvasElement['type']; locks: Locks }, f: Feature) => features(e).includes(f);
 
 // ---- validation ----------------------------------------------------------------------------
 
@@ -107,7 +141,13 @@ const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 function locks(v: unknown): Locks | null {
   const l = v as Locks | null;
   if (!l || !isBool(l.content) || !isBool(l.transform) || !isBool(l.delete) || !isBool(l.style)) return null;
-  return { content: l.content, transform: l.transform, delete: l.delete, style: l.style };
+  // open entirely: the four switches are on too, so code that only knows them still lets the customer in
+  if (l.extra === 'all') return { ...OPEN };
+  const out: Locks = { content: l.content, transform: l.transform, delete: l.delete, style: l.style };
+  if (l.extra === undefined) return out;
+  if (!Array.isArray(l.extra) || !l.extra.every((f) => ALL_FEATURES.includes(f))) return null;
+  const extra = ALL_FEATURES.filter((f) => (l.extra as Feature[]).includes(f));
+  return extra.length ? { ...out, extra } : out;
 }
 
 /** undefined: absent; null: invalid */
@@ -405,7 +445,7 @@ export function applyEdits(
       if (isColor(color) && out.type === 'text') out = { ...out, font: { ...out.font, color } };
       if (isColor(color) && out.type === 'shape') out = { ...out, fill: { type: 'solid', color } };
     }
-    return out;
+    return takeFeatures(out, s);
   };
 
   let bg = stored.layers.background;
@@ -421,13 +461,58 @@ export function applyEdits(
       };
     }
   }
-  if (sb && bg.locks.style && isColor(sb.fill?.color)) bg = { ...bg, fill: { type: 'solid', color: sb.fill.color } };
+  if (sb && allows(bg, 'fill') && fill(sb.fill)) bg = { ...bg, fill: fill(sb.fill)! };
+  else if (sb && bg.locks.style && isColor(sb.fill?.color)) bg = { ...bg, fill: { type: 'solid', color: sb.fill.color } };
 
   const keep = (els: CanvasElement[]) => els.map(edit).filter((e): e is CanvasElement => e !== null);
   return validateDoc({
     ...stored,
     layers: { background: bg, content: keep(stored.layers.content), overlay: keep(stored.layers.overlay) },
   });
+}
+
+/** what each feature lets the customer send: properties of the element, and of a text's font */
+const FEATURE_KEYS: Record<Feature, { top?: string[]; font?: string[] }> = {
+  font: { font: ['family', 'weight'] },
+  size: { font: ['size_pt'], top: ['fit'] },
+  arc: { top: ['arc'] },
+  align: { top: ['align'] },
+  spacing: { font: ['line_height', 'letter_spacing'] },
+  effects: { top: ['shadow', 'stroke', 'foil'] },
+  fill: { top: ['fill'] },
+  corners: { top: ['corner_radius_mm'] },
+  opacity: { top: ['opacity'] },
+  crop: { top: ['crop'] },
+  mask: { top: ['mask'] },
+};
+
+/**
+ * Takes from the sent element what each opened feature covers. A property the client left out was
+ * turned off (JSON drops what is unset). A feature whose values do not pass validation is ignored.
+ */
+function takeFeatures(e: CanvasElement, s: Record<string, unknown>): CanvasElement {
+  let out = e;
+  for (const f of features(e)) {
+    const keys = FEATURE_KEYS[f];
+    const next = { ...out } as Record<string, unknown>;
+    for (const k of keys.top ?? []) {
+      if (s[k] === undefined) delete next[k];
+      else next[k] = s[k];
+    }
+    if (keys.font && out.type === 'text') {
+      const sf = s.font as Record<string, unknown> | undefined;
+      if (!sf || typeof sf !== 'object') continue;
+      const font = { ...out.font } as Record<string, unknown>;
+      for (const k of keys.font) {
+        if (sf[k] === undefined) delete font[k];
+        else font[k] = sf[k];
+      }
+      next.font = font;
+    }
+    const checked = element(next);
+    if (checked && checked.type === out.type) out = checked;
+  }
+  return out;
 }
 
 /** a flat colour replaces the image; picking an image again (no colour sent) clears it */
