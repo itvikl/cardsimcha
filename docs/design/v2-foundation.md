@@ -1,6 +1,6 @@
 # v2 foundation: data platform and card format
 
-> **Update (2026-11-23, branch `staging`):** the data stays on Firebase. Postgres, Prisma and AWS were dropped; the v2 model below is kept as Firestore collections (`v2_…`) through `src/lib/data/store.ts`. The card format v2 parts are unchanged. See the README.
+> **OUTDATED: don't follow the data/hosting parts (updated 2026-12-02).** On 2026-11-23 the team decided to stay on Firebase. Postgres, Prisma and AWS were dropped. D1, D2, the storage table, the Postgres migration and the rollout steps below no longer apply. The v2 model is kept as Firestore collections (`v2_…`) through `src/lib/data/store.ts`. Only the card-format v2 parts still apply. The current plan is in [CLAUDE.md](../../CLAUDE.md).
 
 Status: **draft for review** (zvimoe, itvikl) · Branch: `new-design` · Covers phase 1 of [`overallplan`](../../overallplan) plus the storage groundwork phase 2 depends on.
 

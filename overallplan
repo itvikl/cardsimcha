@@ -1,3 +1,5 @@
+NOTE (2026-12-02): the stack section below (NestJS, Prisma, PostgreSQL, AWS) is OUTDATED. We stay on Firebase (Firestore + Cloud Storage). See CLAUDE.md for the current plan.
+
 Creative Editor & Brand Asset Management Platform
 Product Architecture & Engineering Blueprint
 Executive Overview
