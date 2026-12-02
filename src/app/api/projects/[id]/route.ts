@@ -6,7 +6,7 @@ import { AGENT_ENABLED } from '@/lib/config';
 import { parseAudience } from '@/lib/topics';
 import { listImages } from '@/lib/data/library';
 import { deleteProject, getProject, updateProject, type ProjectPatch } from '@/lib/data/projects';
-import { backgroundGroupsFor, backgroundsFor, stageBackgroundsFor } from '@/lib/data/tree';
+import { backgroundGroupsFor, backgroundsFor, stageBackgroundsFor, stickersFor } from '@/lib/data/tree';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -35,6 +35,7 @@ export async function GET(_req: Request, { params }: Ctx) {
     ...project,
     treeBackgrounds: templateId ? await backgroundsFor(templateId) : [],
     treeBackgroundGroups: templateId ? await backgroundGroupsFor(templateId) : [],
+    stickers: templateId ? await stickersFor(templateId) : [],
     stageBackgrounds: await stageBackgroundsFor(templateId ?? null),
     canManage: canWrite(user, project) && project.kind === 'template',
     canAgent: AGENT_ENABLED && canWrite(user, project),
@@ -61,8 +62,10 @@ export async function PUT(req: Request, { params }: Ctx) {
     // a customer's design takes only the changes a customer may make; that needs the image library,
     // and which of its images the design's place in the tree offers
     const current = await getProject(id);
-    const tree = new Set(current?.kind === 'design' && current.templateId ? await backgroundsFor(current.templateId) : []);
-    const images = (await listImages()).map((i) => ({ ...i, inTree: tree.has(i.id) }));
+    const forDesign = current?.kind === 'design' && current.templateId ? current.templateId : null;
+    const tree = new Set(forDesign ? await backgroundsFor(forDesign) : []);
+    const stickers = new Set(forDesign ? await stickersFor(forDesign) : []);
+    const images = (await listImages()).map((i) => ({ ...i, inTree: tree.has(i.id), sticker: stickers.has(i.id) }));
     // admin editing a template: full control. A customer's design: what each element's locks allow.
     patch.canvas = (p) => applyEdits(p.canvas, body.canvas, p.kind === 'template' ? 'author' : 'customer', images);
   }

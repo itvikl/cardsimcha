@@ -1028,3 +1028,12 @@ label.field, .field { display: grid; gap: 6px; font-size: 14px; color: var(--mut
 .field-more { border-top: 1px dashed var(--line, #ddd); padding-top: 6px; }
 .field-more > summary { cursor: pointer; font-size: 14px; color: var(--muted, #555); list-style: revert; }
 .field-more[open] > summary { color: inherit; font-weight: 600; }
+
+/* a customer's stickers (props): the ones to add, and the ones on the card */
+.sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; margin-top: 6px; }
+.sticker-pick { aspect-ratio: 1; display: grid; place-items: center; padding: 6px; border: 1px solid var(--line, #ddd); border-radius: 12px; background: var(--surface, #fff); cursor: pointer; }
+.sticker-pick:hover, .sticker-pick:focus-visible { border-color: var(--brand-2, #2f5d46); }
+.sticker-pick img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.sticker-placed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.sticker-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; border: 1px solid var(--line, #ddd); border-radius: 12px; }
+.sticker-chip img { width: 32px; height: 32px; object-fit: contain; }

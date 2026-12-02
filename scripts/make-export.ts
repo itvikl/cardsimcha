@@ -15,6 +15,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { DESIGNS, type Design, type Picture } from './export-designs';
+import { PROPS, propPng } from './props';
 
 const PT = 72 / 25.4; // pt per mm
 const PPI = 300;
@@ -113,7 +114,10 @@ export async function writeExport(d: Design, outDir: string) {
   // stickers: each its own transparent PNG, under the texts
   for (const [i, s] of d.stickers.entries()) {
     const file = `${s.name.replace(/\s+/g, '_')}.png`;
-    if (!files[`${d.slug}/publication-web-resources/image/${file}`]) put(`publication-web-resources/image/${file}`, await render(s.picture, px(s.w_mm), px(s.h_mm), 'contain'));
+    // a prop is always the same PNG (props.ts), so the library keeps one of it however many designs use it
+    const prop = PROPS.find((p) => p.picture === s.picture);
+    if (!files[`${d.slug}/publication-web-resources/image/${file}`])
+      put(`publication-web-resources/image/${file}`, prop ? (await propPng(prop)).data : await render(s.picture, px(s.w_mm), px(s.h_mm), 'contain'));
     picture(file, s.x_mm * PT, s.y_mm * PT, s.w_mm * PT, s.h_mm * PT, s.rotation ?? 0);
     void i;
   }

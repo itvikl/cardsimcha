@@ -474,4 +474,25 @@ test('fitWording: a sticker beside the wording moves with it; the height shrinks
   assert.equal((findElement(out, 'sticker')!.el as ImageElement).y_mm, 250);
 });
 
+test('customer: adds an offered sticker (with sticker locks); one not offered, or not a picture, is dropped', () => {
+  const d = imported();
+  const inc = clone(d);
+  const add = (id: string, asset: string) =>
+    ({ id, type: 'image', x_mm: 40, y_mm: 40, w_mm: 50, h_mm: 50, rotation: 0, asset_id: asset, locks: OPEN, field: { label: 'x' } }) as ImageElement;
+  inc.layers.content.push(add('cake', 'a-cake'), add('other', 'a-bg2'));
+  inc.layers.overlay.push({ ...add('t', 'a-cake'), type: 'text' } as unknown as ImageElement);
+  const assets = [...swapAssets, { id: 'a-cake', categoryId: 'c', role: 'sticker', sticker: true }];
+  const out = applyEdits(d, inc, 'customer', assets)!;
+  const cake = findElement(out, 'cake')?.el as ImageElement;
+  assert.ok(cake);
+  assert.deepEqual(cake.locks, { content: false, transform: true, delete: true, style: false });
+  assert.equal(cake.field, undefined);
+  assert.equal(findElement(out, 'other'), null);
+  assert.equal(findElement(out, 't'), null);
+  // and the customer can take it off again
+  const without = clone(out);
+  without.layers.content = without.layers.content.filter((e) => e.id !== 'cake');
+  assert.equal(findElement(applyEdits(out, without, 'customer', assets)!, 'cake'), null);
+});
+
 console.log(`\n${n} passed`);

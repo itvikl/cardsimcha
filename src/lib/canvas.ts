@@ -93,6 +93,11 @@ export const customerFields = (d: CanvasDoc) => allElements(d).filter((e) => e.l
 // ---- features an author opens to customers (Locks.extra) ------------------------------------
 
 /** an element the customer may change entirely, as the author does */
+/** a sticker a customer added: theirs to move, resize, turn and remove */
+export const CUSTOMER_STICKER_LOCKS: Locks = { content: false, transform: true, delete: true, style: false };
+/** the most stickers a customer adds in one save */
+const MAX_ADDED_STICKERS = 12;
+
 export const OPEN: Locks = { content: true, transform: true, delete: true, style: true, extra: 'all' };
 export const ALL_FEATURES: Feature[] = ['font', 'size', 'arc', 'align', 'spacing', 'effects', 'fill', 'corners', 'opacity', 'crop', 'mask'];
 /** the features each kind of element has; the background has its fill */
@@ -401,7 +406,8 @@ export type Actor = 'author' | 'customer';
 /**
  * The doc to store when `actor` sends `incoming` over `stored`. An author may change
  * anything (the doc is only validated). For a customer, every stored element takes from
- * the incoming doc only what its locks allow; new elements and reordering are ignored,
+ * the incoming doc only what its locks allow; new elements and reordering are ignored, but for stickers (props) the
+ * customer added from the ones offered for this card (`sticker` on the asset),
  * and a missing element is removed only when its `delete` lock allows it. The server
  * never trusts the client, and the AI assistant goes through the same function.
  */
@@ -409,7 +415,7 @@ export function applyEdits(
   stored: CanvasDoc,
   incoming: unknown,
   actor: Actor,
-  assets: { id: string; categoryId: string; inTree?: boolean; role?: string; textArea?: Box; tone?: number }[] = [],
+  assets: { id: string; categoryId: string; inTree?: boolean; sticker?: boolean; role?: string; textArea?: Box; tone?: number }[] = [],
 ): CanvasDoc | null {
   if (actor === 'author') return validateDoc(incoming);
   const inc = incoming as { layers?: Record<string, unknown> } | null;
@@ -474,7 +480,18 @@ export function applyEdits(
   else if (sb && bg.locks.style && isColor(sb.fill?.color)) bg = { ...bg, fill: { type: 'solid', color: sb.fill.color } };
 
   const keep = (els: CanvasElement[]) => els.map(edit).filter((e): e is CanvasElement => e !== null);
-  let doc: CanvasDoc = { ...stored, layers: { background: bg, content: keep(stored.layers.content), overlay: keep(stored.layers.overlay) } };
+  // the stickers the customer added: only pictures offered as stickers for this card, as a sticker (moved, resized and
+  // removed by the customer, never swapped or restyled), a few at a time
+  const had = new Set([...stored.layers.content, ...stored.layers.overlay].map((e) => e.id));
+  const offered = new Set(assets.filter((a) => a.sticker).map((a) => a.id));
+  const added: CanvasElement[] = [];
+  for (const [id, s] of sent) {
+    if (had.has(id) || added.length >= MAX_ADDED_STICKERS || s.type !== 'image' || !offered.has(s.asset_id as string)) continue;
+    const { field: _f, swap_collection_id: _s, colorOverride: _c, locks: _l, ...rest } = s;
+    const el = element({ ...rest, locks: CUSTOMER_STICKER_LOCKS });
+    if (el?.type === 'image' && el.w_mm <= stored.page.width_mm * 2 && el.h_mm <= stored.page.height_mm * 2) added.push(el);
+  }
+  let doc: CanvasDoc = { ...stored, layers: { background: bg, content: [...keep(stored.layers.content), ...added], overlay: keep(stored.layers.overlay) } };
   // a swapped background: the wording moves into its text area in a colour that reads on it, worked out here from the
   // stored card (the customer may not move or resize the texts themselves)
   const was = stored.layers.background.image?.asset_id;

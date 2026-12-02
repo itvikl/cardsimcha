@@ -9,6 +9,7 @@ import {
   addElement as addTo,
   allElements,
   allows,
+  CUSTOMER_STICKER_LOCKS,
   FEATURE_LABELS,
   features,
   FEATURES_OF,
@@ -354,6 +355,8 @@ export default function Editor({ id }: { id: string }) {
   const [custTab, setCustTab] = useState<'text' | 'look' | 'ai'>('text');
   /** the backgrounds this card's place in the occasion tree offers (its places and the nodes above them) */
   const [treeBg, setTreeBg] = useState<Set<string>>(() => new Set());
+  /** the stickers (props) this card's customers may add: filed on its template's places */
+  const [stickerIds, setStickerIds] = useState<string[]>([]);
   /** the same, by the place each is filed on (the card's own first), and the one a chip chose */
   const [treeGroups, setTreeGroups] = useState<BackgroundGroup[]>([]);
   const [treeSpot, setTreeSpot] = useState<string | null>(null);
@@ -382,8 +385,9 @@ export default function Editor({ id }: { id: string }) {
       try {
         const [pRes, lRes] = await Promise.all([fetch(`/api/projects/${id}`), fetch('/api/library')]);
         if (!pRes.ok) throw new Error(pRes.status === 404 ? 'העיצוב לא נמצא' : 'טעינת העיצוב נכשלה');
-        const p: Project & { canManage: boolean; canAgent: boolean; treeBackgrounds?: string[]; treeBackgroundGroups?: BackgroundGroup[]; stageBackgrounds?: StageBackground[] } = await pRes.json();
+        const p: Project & { canManage: boolean; canAgent: boolean; treeBackgrounds?: string[]; treeBackgroundGroups?: BackgroundGroup[]; stageBackgrounds?: StageBackground[]; stickers?: string[] } = await pRes.json();
         setTreeBg(new Set(p.treeBackgrounds ?? []));
+        setStickerIds(p.stickers ?? []);
         setTreeGroups(p.treeBackgroundGroups ?? []);
         setStageExtra(p.stageBackgrounds ?? []);
         setCanManage(p.canManage);
@@ -639,6 +643,14 @@ export default function Editor({ id }: { id: string }) {
   const addText = () => doc && addElement(newText(doc));
   const addRect = () => doc && addElement(newRect(doc));
   const addImage = (asset: ImageAsset) => doc && addElement(newImage(doc, asset));
+  /** a customer's sticker: a third of the page wide, in the middle, theirs to move, resize and remove (the server checks it) */
+  const addSticker = (asset: ImageAsset) =>
+    change((d) => {
+      const w = Math.min(d.page.width_mm, d.page.height_mm) * 0.33;
+      const h = (w * asset.height) / Math.max(1, asset.width);
+      const el: ImageElement = { ...newImage(d, asset), w_mm: w, h_mm: h, x_mm: (d.page.width_mm - w) / 2, y_mm: (d.page.height_mm - h) / 2, locks: CUSTOMER_STICKER_LOCKS };
+      return { ...d, layers: { ...d.layers, content: [...d.layers.content, el] } };
+    });
 
   // ---- selections of several elements (ported from feature/business-ads) -----------------------
   /** everything selected, the panel's element first */
@@ -1004,10 +1016,13 @@ export default function Editor({ id }: { id: string }) {
   const swappables = elements.filter((e): e is ImageElement => e.type === 'image' && (e.locks.content || features(e).length > 0));
   const textFields = elements.filter((e): e is TextElement => e.type === 'text' && (e.locks.content || e.locks.style || features(e).length > 0));
   const shapeFields = elements.filter((e): e is ShapeElement => e.type === 'shape' && (e.locks.style || features(e).length > 0));
+  // the stickers a customer may add, and those on the card they may take off again
+  const stickerOptions = stickerIds.map((id) => assetById.get(id)).filter((a): a is ImageAsset => !!a);
+  const placedStickers = elements.filter((e): e is ImageElement => e.type === 'image' && e.locks.delete && !e.locks.content && assetById.get(e.asset_id)?.role === 'sticker');
   const bgChoice = bg.locks.content || bg.locks.style || allows(bg, 'fill');
   const custTabs = [
     { id: 'text' as const, label: 'פרטים', show: textFields.length > 0 },
-    { id: 'look' as const, label: 'רקע ותמונות', show: bgChoice || swappables.length > 0 || shapeFields.length > 0 },
+    { id: 'look' as const, label: 'רקע ותמונות', show: bgChoice || swappables.length > 0 || shapeFields.length > 0 || stickerOptions.length + placedStickers.length > 0 },
     { id: 'ai' as const, label: 'עוזר AI', show: canAgent && (textFields.length > 0 || swappables.length > 0 || bgChoice) },
   ].filter((x) => x.show);
   const openTab = custTabs.find((x) => x.id === custTab)?.id ?? custTabs[0]?.id;
@@ -1807,6 +1822,36 @@ export default function Editor({ id }: { id: string }) {
                   )}
                 </div>
                 {allows(bg, 'fill') && !(bg.locks.content && bg.image) && fillEditor(bg.fill, (fill, key) => patchBackground({ fill }, key && 'bg' + key))}
+              </div>
+            )}
+            {openTab === 'look' && stickerOptions.length + placedStickers.length > 0 && (
+              <div className="field field-card" style={{ order: -1 }}>
+                <span className="field-label">מדבקות</span>
+                {stickerOptions.length > 0 && (
+                  <>
+                    <span className="status">לחיצה מוסיפה לכרטיס. אחר כך אפשר לגרור ולהגדיל אותה.</span>
+                    <div className="sticker-grid">
+                      {stickerOptions.map((a) => (
+                        <button key={a.id} type="button" className="sticker-pick" onClick={() => addSticker(a)} aria-label={`הוספת ${a.name}`} title={a.name}>
+                          <img src={uploadUrl(a)} alt="" loading="lazy" />
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {placedStickers.length > 0 && (
+                  <div className="sticker-placed">
+                    <span className="status">בכרטיס:</span>
+                    {placedStickers.map((el) => (
+                      <span key={el.id} className="sticker-chip">
+                        <img src={uploadUrl(assetById.get(el.asset_id))} alt="" />
+                        <button type="button" className="btn small" onClick={() => change((d) => removeElement(d, el.id))} aria-label={`הסרת ${assetById.get(el.asset_id)?.name ?? 'מדבקה'}`}>
+                          הסרה
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             {openTab === 'look' && swappables.map((el) => (

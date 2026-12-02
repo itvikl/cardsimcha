@@ -381,6 +381,17 @@ export async function stageBackgroundsFor(templateId: string | null): Promise<St
     .map((a) => ({ id: a.id, name: a.name, file: a.fileKey.slice(a.fileKey.lastIndexOf('/') + 1) }));
 }
 
+/**
+ * The stickers (props: candles, a cake, balloons...) a template's customers may add to their card: pictures saved as
+ * stickers and filed on one of its places or a node above one. Any page shape: a sticker sits on the card, it doesn't fill it.
+ */
+export async function stickersFor(templateId: string): Promise<string[]> {
+  const { order } = await placesUp(templateId);
+  if (!order.length) return [];
+  const rows = await db.pick<Pick<AssetDoc, 'id' | 'role'>>(C.assets, ['role'], ['places', 'array-contains-any', order]);
+  return [...new Set(rows.filter((r) => r.role === 'sticker').map((r) => r.id))];
+}
+
 /** the same backgrounds as `backgroundsFor`, in groups by the node each is filed on: the card's own place first, then up to the category */
 export type BackgroundGroup = { id: string; name: string; assets: string[] };
 

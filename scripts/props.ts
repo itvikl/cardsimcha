@@ -198,3 +198,15 @@ export const PROPS: { name: string; picture: Picture; ratio: number }[] = [
   { name: 'מטריה', picture: umbrella, ratio: 240 / 260 },
   { name: 'ענן גשם', picture: rainCloud, ratio: 240 / 220 },
 ];
+
+/**
+ * A prop as one PNG, 1500 px on its long side: the same pixels wherever it is saved (an export's sticker, the library),
+ * so the library keeps it once.
+ */
+export async function propPng(p: (typeof PROPS)[number]): Promise<{ data: Buffer; width: number; height: number }> {
+  const { default: sharp } = await import('sharp');
+  const width = p.ratio >= 1 ? 1500 : Math.round(1500 * p.ratio);
+  const height = p.ratio >= 1 ? Math.round(1500 / p.ratio) : 1500;
+  const data = await sharp(Buffer.from((p.picture as { svg: (w: number, h: number) => string }).svg(width, height)), { density: 300 }).resize(width, height).png().toBuffer();
+  return { data, width, height };
+}
