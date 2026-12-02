@@ -37,7 +37,7 @@ Backup of the old `editor-port`-format `v2_` data (2026-11-23): on Zvi's PC unde
 
 ### The product
 
-- **Customer site (לשמחה), three sections:** **איחולים / ברכות ואיחולים** (nice lines and blessings), **הזמנות** (invitations), **מיתוג אירועים** (party plans: a set for one event, such as placemat, sign, round sticker, thank-you card). The redesign mockup also shows a fourth, קהילה ובית כנסת: still open. The sections come from the **occasion tree** only. The old hard-coded topic list (`CATEGORIES` / `PRIVATE_GROUPS` in `src/lib/categories.ts`, "נושאים ישנים") goes away.
+- **Customer site (לשמחה), three sections:** **איחולים / ברכות ואיחולים** (nice lines and blessings), **הזמנות** (invitations), **מיתוג אירועים** (party plans: a set for one event, such as placemat, sign, round sticker, thank-you card). **No shul / community section for now** (the redesign mockup's fourth section, קהילה ובית כנסת, is left out; decided 2026-12-02). The sections come from the **occasion tree** only. The old hard-coded topic list (`CATEGORIES` / `PRIVATE_GROUPS` in `src/lib/categories.ts`, "נושאים ישנים") goes away.
 - **Business door (לעסק): a showcase only, parked for now.** It shows what a business can do (manage all its creatives, its logo and so on), with **no editing**. Editing comes after sign-in, with a free trial (for example 7 days). Not built yet.
 - **Only imported templates are published.** The ~160 older templates from `main` are unpublished. They are not moved onto the new model.
 
