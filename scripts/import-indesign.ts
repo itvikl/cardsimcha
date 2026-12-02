@@ -2,7 +2,7 @@
 // "מ-InDesign" button makes one (src/lib/indesignSave.ts), for many at once or a dry look first.
 //
 //   npm run import:indesign -- "<export .zip/.rar/folder>" [--name "..."] [--out <dir>]   (dry run)
-//   npm run import:indesign -- "<export .zip/.rar/folder>" --write --places <node id,...> [--name "..."]
+//   npm run import:indesign -- "<export .zip/.rar/folder>" --write --places <node id,...> [--label <label id>] [--name "..."]
 //
 // Dry run writes canvas.json, background.jpg and report.txt to --out (default data/indesign-import)
 // and touches no store. --write adds the export's missing fonts, the background and a draft
@@ -15,7 +15,7 @@ import { BUILTIN_FONTS } from '../src/lib/fonts';
 
 const argv = process.argv.slice(2);
 const opt = (k: string) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : undefined);
-const source = argv.find((a, i) => !a.startsWith('--') && !['--name', '--out', '--places'].includes(argv[i - 1]));
+const source = argv.find((a, i) => !a.startsWith('--') && !['--name', '--out', '--places', '--label'].includes(argv[i - 1]));
 const places = (opt('--places') ?? '').split(',').map((p) => p.trim()).filter(Boolean);
 if (!source) {
   console.error('usage: import-indesign <export .zip/.rar/folder> [--name ...] [--out dir] [--write]');
@@ -35,7 +35,7 @@ async function main() {
   const entries = statSync(source!).isDirectory() ? walk(source!) : await unpack(readFileSync(source!), path.basename(source!));
   if (argv.includes('--write')) {
     if (!places.length) throw new Error('--write needs --places <tree node id,...>: the template and its parts are filed there');
-    const r = await importInDesign(entries, { name, places });
+    const r = await importInDesign(entries, { name, places, labelId: opt('--label') ?? null });
     if ('conflict' in r) throw new Error(r.conflict);
     console.log(r.fontsAdded.length ? `fonts added: ${r.fontsAdded.join(', ')}` : 'no fonts added');
     if (r.missingFonts.length) console.log(`MISSING fonts: ${r.missingFonts.join(', ')}`);

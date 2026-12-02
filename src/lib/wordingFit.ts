@@ -35,6 +35,10 @@ export function readableColor(designColor: string, tone: number): string {
 }
 
 const round = (v: number) => Math.round(v * 100) / 100;
+/** the least the new area's height shrinks the wording (its width always fits) */
+const MIN_HEIGHT_FIT = 0.85;
+/** how far round the wording (a share of its size, each side) a sticker still counts as part of it */
+const NEAR = 0.15;
 
 /**
  * The card with its wording moved from the `from` background's text area to the `to` one's, and its texts recoloured
@@ -46,13 +50,25 @@ export function fitWording(doc: CanvasDoc, from: BackgroundInfo | undefined, to:
   const a = doc.layers.background.text_area ?? from?.textArea;
   const b = to?.textArea;
   const move = !!(a && b && a.w_mm > 0 && a.h_mm > 0);
-  const s = move ? Math.min(b!.w_mm / a!.w_mm, b!.h_mm / a!.h_mm) : 1;
+  // the wording must fit the new area's width; its height may run past it a little (a background's text area is only as
+  // tall as the designer's own wording was, and the page around it is usually free), so the height shrinks it to 85% at most
+  const s = move ? Math.min(b!.w_mm / a!.w_mm, Math.max(b!.h_mm / a!.h_mm, MIN_HEIGHT_FIT)) : 1;
   const ax = move ? a!.x_mm + a!.w_mm / 2 : 0;
   const ay = move ? a!.y_mm + a!.h_mm / 2 : 0;
   const bx = move ? b!.x_mm + b!.w_mm / 2 : 0;
   const by = move ? b!.y_mm + b!.h_mm / 2 : 0;
   const at = (x: number, y: number) => ({ x_mm: round(bx + (x - ax) * s), y_mm: round(by + (y - ay) * s) });
   const tone = typeof to?.tone === 'number' ? to.tone : null;
+  // a sticker in or just round the wording (rings under the names, an ornament between its parts) goes with it; one
+  // further out (a corner) stays where it is
+  const padX = move ? a!.w_mm * NEAR : 0;
+  const padY = move ? a!.h_mm * NEAR : 0;
+  const withWording = (e: CanvasElement & { h_mm: number }) => {
+    if (!move) return false;
+    const cx = e.x_mm + e.w_mm / 2;
+    const cy = e.y_mm + e.h_mm / 2;
+    return cx >= a!.x_mm - padX && cx <= a!.x_mm + a!.w_mm + padX && cy >= a!.y_mm - padY && cy <= a!.y_mm + a!.h_mm + padY;
+  };
 
   const one = (e: CanvasElement): CanvasElement => {
     if (e.type === 'text') {
@@ -70,10 +86,13 @@ export function fitWording(doc: CanvasDoc, from: BackgroundInfo | undefined, to:
       if (tone !== null) t = { ...t, font: { ...t.font, color: readableColor(t.design_color ?? t.font.color, tone) } };
       return t;
     }
-    if (move && e.type === 'image' && isDecor(e.asset_id)) return { ...e, ...at(e.x_mm, e.y_mm), w_mm: round(e.w_mm * s), h_mm: round(e.h_mm * s) };
+    if (move && e.type === 'image' && (isDecor(e.asset_id) || withWording(e))) return { ...e, ...at(e.x_mm, e.y_mm), w_mm: round(e.w_mm * s), h_mm: round(e.h_mm * s) };
     return e;
   };
   if (!move && tone === null) return doc;
-  const background = move ? { ...doc.layers.background, text_area: { ...b! } } : doc.layers.background;
+  // the card's area is now where its wording landed, so the next swap moves it from there
+  const background = move
+    ? { ...doc.layers.background, text_area: { x_mm: round(bx - (a!.w_mm * s) / 2), y_mm: round(by - (a!.h_mm * s) / 2), w_mm: round(a!.w_mm * s), h_mm: round(a!.h_mm * s) } }
+    : doc.layers.background;
   return { ...doc, layers: { background, content: doc.layers.content.map(one), overlay: doc.layers.overlay.map(one) } };
 }

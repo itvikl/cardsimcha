@@ -460,4 +460,18 @@ test("fitWording: the card's own text area wins over its background's, and follo
   assert.deepEqual(validateDoc(out)?.layers.background.text_area, { x_mm: 100, y_mm: 150, w_mm: 50, h_mm: 50 });
 });
 
+test('fitWording: a sticker beside the wording moves with it; the height shrinks the wording to 85% at most', () => {
+  const d = imported();
+  // rings just under the wording (area 20..120): they belong to it
+  d.layers.content.push({ id: 'rings', type: 'image', x_mm: 60, y_mm: 122, w_mm: 20, h_mm: 10, rotation: 0, asset_id: 'a-st', locks: { ...LOCKED, transform: true } } as ImageElement);
+  // a wide, low area: the width allows 1.5, the height only 0.4, so the wording takes 0.85
+  const low = { textArea: { x_mm: 30, y_mm: 100, w_mm: 150, h_mm: 40 } };
+  const out = fitWording(d, swapInfo.get('a-bg1'), low, isDecor);
+  assert.equal(text(out, 'top').font.size_pt, 17);
+  const rings = findElement(out, 'rings')!.el as ImageElement;
+  // centre 105,120; (60,122) is 10 left of and 52 below the old centre (70,70): 105 - 8.5, 120 + 44.2
+  assert.deepEqual([rings.x_mm, rings.y_mm, rings.w_mm], [96.5, 164.2, 17]);
+  assert.equal((findElement(out, 'sticker')!.el as ImageElement).y_mm, 250);
+});
+
 console.log(`\n${n} passed`);
