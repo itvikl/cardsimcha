@@ -17,7 +17,8 @@
     "seed:tree": "tsx --env-file-if-exists=.env.local scripts/seed-topic-tree.ts",
     "migrate:v2": "tsx --env-file-if-exists=.env.local scripts/migrate-to-v2.ts",
     "test:data": "tsx scripts/test-data.ts",
-    "import:indesign": "tsx --env-file-if-exists=.env.local scripts/import-indesign.ts"
+    "import:indesign": "tsx --env-file-if-exists=.env.local scripts/import-indesign.ts",
+    "copy:dev": "tsx --env-file-if-exists=.env.local scripts/copy-to-dev.ts"
   },
   "keywords": [],
   "author": "",
