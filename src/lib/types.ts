@@ -15,6 +15,12 @@ export type ImageAsset = {
   createdAt: string;
   /** the admin picked it for the wall behind the home page's ring */
   homeWall?: boolean;
+  /** what an import saved it as: the page's background, a sticker, or the decoration drawn with the texts */
+  role?: 'background' | 'sticker' | 'decor';
+  /** a background's text area, in mm on its page (see wordingFit.ts) */
+  textArea?: { x_mm: number; y_mm: number; w_mm: number; h_mm: number };
+  /** how light the background is under its text area (0 black to 1 white) */
+  tone?: number;
 };
 
 // ---- card format v2 (docs/design/v2-foundation.md §4) ----------------------------------
@@ -153,6 +159,8 @@ export type BackgroundLayer = {
   locks: Locks;
   field?: Field;
   swap_collection_id?: string;
+  /** where this card's wording sits on its background, in mm: it moves from here when the background is swapped */
+  text_area?: { x_mm: number; y_mm: number; w_mm: number; h_mm: number };
 };
 
 export type CanvasDoc = {

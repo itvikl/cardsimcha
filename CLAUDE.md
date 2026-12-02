@@ -70,7 +70,10 @@ Backup of the old `editor-port`-format `v2_` data (2026-11-23): on Zvi's PC unde
 - The import saves the background alone (`InDesignExport.background()`). Divider lines, short bars and quote marks go on one see-through decoration layer (`decorLayer()`, role `decor`, folder "עיטורי נוסח"), fixed above the background.
 - Every part is filed on the chosen tree places, with `role` (background / sticker / decor) and `aspect` (page shape) on the asset. The background also keeps its `textArea` in its metadata. A category is required to import. Logos are plain stickers.
 - The template's background is swappable by the customer (`swap_collection_id: 'tree'`). The picker (`backgroundsFor` / `backgroundGroupsFor`) offers only backgrounds of the same shape filed on the template's places.
-- Tried with both exports on the dev copy: the swap keeps the texts, decoration and stickers. **Next:** move the texts into the new background's text area and adjust their colour; save the texts as a נוסח.
+- Tried with both exports on the dev copy: the swap keeps the texts, decoration and stickers.
+- **Wording follows the background** (`src/lib/wordingFit.ts`): on a swap the texts and the decoration move from the card's `background.text_area` into the new background's `textArea`, scaled to fit, and each text takes its design colour, or dark or light, whichever reads on the new background's `tone`. The editor does it on the swap, and `applyEdits` redoes it on the server for a customer (it never trusts the client's positions). A plain picture without a text area moves nothing.
+- **Each imported page's texts are saved as a wording** (`src/lib/data/wordings.ts`, collection `wordings`, `GET /api/wordings` for admins): the text elements and the decoration in place, the area they were set in, the page shape, filed on the import's places. A re-import refiles it instead of duplicating it.
+- **Next:** the admin library page with tabs for רקעים / נוסחים / מדבקות (each wording drawn on a blank page), then the customer's wording and sticker panels.
 
 ### Build order
 

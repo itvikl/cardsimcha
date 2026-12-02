@@ -239,6 +239,7 @@ export const C = {
   assets: 'assets',
   fonts: 'fonts',
   textStyles: 'text_styles',
+  wordings: 'wordings',
 } as const;
 
 export const now = () => new Date().toISOString();

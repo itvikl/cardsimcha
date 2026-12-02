@@ -25,6 +25,7 @@ import {
   TREE_SWAP,
 } from '@/lib/canvas';
 import { uid } from '@/lib/uid';
+import { fitWording } from '@/lib/wordingFit';
 import { DIVIDERS, newDivider, newImage, newRect, newText, type DividerKind } from '@/lib/elements';
 import { arcBox, drawArc, hasArc } from '@/lib/arcText';
 import { describeChange, nameOf } from '@/lib/historyLabel';
@@ -596,6 +597,21 @@ export default function Editor({ id }: { id: string }) {
   const found = doc && selectedId ? findElement(doc, selectedId) : null;
   const selected = found?.el ?? null;
   const assetById = useMemo(() => new Map(library.images.map((i) => [i.id, i])), [library.images]);
+
+  /**
+   * The background picture swapped: the wording (texts and their decoration) moves into the new background's text area,
+   * in a colour that reads on it (wordingFit.ts; the server does the same when the design is saved)
+   */
+  const swapBackground = useCallback(
+    (img: ImageAsset) =>
+      change((d) => {
+        const bgNow = d.layers.background;
+        const next = setBackground(d, { image: { asset_id: img.id, fit: bgNow.image?.fit ?? 'cover' } });
+        const from = bgNow.image ? assetById.get(bgNow.image.asset_id) : undefined;
+        return fitWording(next, from, img, (id) => assetById.get(id)?.role === 'decor');
+      }),
+    [change, assetById],
+  );
 
   // the customer's surround: kept in the browser, with the ones the admin added for this card
   const [room, setRoomState] = useState('marble');
@@ -1775,7 +1791,7 @@ export default function Editor({ id }: { id: string }) {
                 <span className="field-label">{bg.field?.label || 'רקע'}</span>
                 {bg.locks.content &&
                   imagePicker(bg.swap_collection_id, bg.image && !bg.image.colorOverride ? bg.image.asset_id : undefined, (img) =>
-                    patchBackground({ image: { asset_id: img.id, fit: bg.image?.fit ?? 'cover' } }),
+                    swapBackground(img),
                   )}
                 <div className="field-head">
                   <span>{bg.locks.content ? 'או צבע אחיד' : 'צבע הרקע'}</span>
@@ -1979,7 +1995,7 @@ export default function Editor({ id }: { id: string }) {
                   {treeBg.size > 0 && (
                     <>
                       <span className="status">רקעים של המקום של העיצוב בעץ:</span>
-                      {imagePicker(TREE_SWAP, bg.image?.asset_id, (img) => patchBackground({ image: { asset_id: img.id, fit: bg.image?.fit ?? 'cover' } }))}
+                      {imagePicker(TREE_SWAP, bg.image?.asset_id, (img) => swapBackground(img))}
                     </>
                   )}
                   <span className="status">{bg.image ? 'להחלפה' : 'להוספה'}, בחרו תמונה מהספרייה:</span>
@@ -1998,7 +2014,7 @@ export default function Editor({ id }: { id: string }) {
                                 className="pick"
                                 title={img.name}
                                 aria-pressed={img.id === bg.image?.asset_id}
-                                onClick={() => patchBackground({ image: { asset_id: img.id, fit: bg.image?.fit ?? 'cover' } })}
+                                onClick={() => swapBackground(img)}
                               >
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img src={uploadUrl(img)} alt={img.name} />
@@ -2010,7 +2026,7 @@ export default function Editor({ id }: { id: string }) {
                     </TopicBrowse>
                   ) : (
                     libImages.length > 0 &&
-                    imagePicker(libCat, bg.image?.asset_id, (img) => patchBackground({ image: { asset_id: img.id, fit: bg.image?.fit ?? 'cover' } }))
+                    imagePicker(libCat, bg.image?.asset_id, (img) => swapBackground(img))
                   )}
                   {bg.image && (
                     <div className="row">

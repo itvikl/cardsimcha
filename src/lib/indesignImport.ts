@@ -2,6 +2,7 @@ import * as fontkit from 'fontkit';
 import sharp, { type OverlayOptions } from 'sharp';
 import { FIELD_LOCKS, LOCKED, PAGE_PRESETS, TREE_SWAP } from './canvas';
 import type { CanvasDoc, ImageElement, TextElement } from './types';
+import { luminance } from './wordingFit';
 
 /**
  * A template from an InDesign "Export HTML" (Publish Online) folder. Nothing is guessed: the export says where each
@@ -551,6 +552,23 @@ export class InDesignExport {
     return { data, width: W, height: H };
   }
 
+  /**
+   * How light a picture of this page is inside a box (in mm): the relative luminance of its average colour there, 0 black
+   * to 1 white. The texts' colour on that background follows it.
+   */
+  async toneAt(picture: Buffer, box: { x_mm: number; y_mm: number; w_mm: number; h_mm: number }): Promise<number> {
+    const { width: W = 0, height: H = 0 } = await sharp(picture).metadata();
+    const kx = W / this.page.width_mm;
+    const ky = H / this.page.height_mm;
+    const left = Math.max(0, Math.min(W - 1, Math.round(box.x_mm * kx)));
+    const top = Math.max(0, Math.min(H - 1, Math.round(box.y_mm * ky)));
+    const width = Math.max(1, Math.min(W - left, Math.round(box.w_mm * kx)));
+    const height = Math.max(1, Math.min(H - top, Math.round(box.h_mm * ky)));
+    const { channels } = await sharp(picture).extract({ left, top, width, height }).removeAlpha().stats();
+    const hex = '#' + channels.slice(0, 3).map((c) => Math.round(c.mean).toString(16).padStart(2, '0')).join('');
+    return Math.round(luminance(hex) * 1000) / 1000;
+  }
+
   /** where the texts stand on the page, in mm (the box round all of them): the background's text area */
   textArea(): { x_mm: number; y_mm: number; w_mm: number; h_mm: number } | null {
     const pts: [number, number][] = [];
@@ -643,12 +661,19 @@ export class InDesignExport {
         design_size: size_pt,
       };
     });
+    const area = this.textArea();
     const canvas: CanvasDoc = {
       schema_version: 2,
       page: this.page,
       layers: {
         // the customer may swap the background for another filed on the template's places (same shape); what is on it stays
-        background: { fill: { type: 'solid', color: '#FFFFFF' }, image: { asset_id: opts.assetId, fit: 'cover' }, locks: BACKGROUND_LOCKS, swap_collection_id: TREE_SWAP },
+        background: {
+          fill: { type: 'solid', color: '#FFFFFF' },
+          image: { asset_id: opts.assetId, fit: 'cover' },
+          locks: BACKGROUND_LOCKS,
+          swap_collection_id: TREE_SWAP,
+          ...(area && { text_area: area }),
+        },
         content: [...images, ...content],
         overlay: [],
       },

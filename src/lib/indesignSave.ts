@@ -5,12 +5,14 @@ import { addFont, fontFileKey, listFonts } from './data/fonts';
 import { newId, stableId } from './data/ids';
 import { addImage, aspectOf, assetFileKey, createCategory, getImage, listCategories, refileImage, type AssetRole } from './data/library';
 import { createTemplate } from './data/projects';
+import { saveWording } from './data/wordings';
 import { files } from './files';
 import { FONT_MIME, parseFont } from './font-file';
 import { BUILTIN_FONTS } from './fonts';
 import { ExportError, InDesignExport, exportFiles, exportPages, type Sticker } from './indesignImport';
 import type { Audience } from './categories';
 import { validateDoc } from './canvas';
+import type { Box } from './wordingFit';
 
 /** the library folders an import files its pictures in (made the first time; the site's backgrounds folder is רקעים) */
 const FOLDERS = {
@@ -53,7 +55,7 @@ async function folderId(f: { name: string; description: string }): Promise<strin
 }
 
 /** where an import files a picture: its categories in the tree, what it is, the page shape it was made for */
-type Filing = { places: string[]; role: AssetRole; aspect: number; metadata?: Record<string, unknown> };
+type Filing = { places: string[]; role: AssetRole; aspect: number; textArea?: Box; tone?: number; metadata?: Record<string, unknown> };
 
 /**
  * A picture in the library, once: its id comes from its pixels, so the same picture in another page or another import
@@ -73,7 +75,8 @@ async function savePicture(
   }
   const file = `${id}.${s.ext}`;
   await files.put(assetFileKey(file), s.data, s.mime);
-  if (!(await addImage({ id, categoryId: folder, name, file, width: s.width, height: s.height, metadata, places: filing.places, role: filing.role, aspect: filing.aspect }))) {
+  const { places, role, aspect, textArea, tone } = filing;
+  if (!(await addImage({ id, categoryId: folder, name, file, width: s.width, height: s.height, metadata, places, role, aspect, textArea, tone }))) {
     await files.remove([assetFileKey(file)]);
     throw new Error('saving a picture failed');
   }
@@ -88,7 +91,7 @@ export async function importInDesign(
   entries: [string, Buffer][],
   input: { name: string; topic?: string; audience?: Audience; places?: string[]; labelId?: string | null },
 ): Promise<
-  | { ids: string[]; texts: number; fontsAdded: string[]; missingFonts: string[]; stickers: number; logos: number; report: string[] }
+  | { ids: string[]; texts: number; wordings: number; fontsAdded: string[]; missingFonts: string[]; stickers: number; logos: number; report: string[] }
   | { conflict: string }
 > {
   const exported = exportFiles(entries);
@@ -125,6 +128,7 @@ export async function importInDesign(
   const missingFonts = new Set<string>();
   const saved = { stickers: 0, logos: 0 };
   let texts = 0;
+  let wordings = 0;
   let unnamed = 0;
   const places = input.places ?? [];
   for (const [i, page] of pages.entries()) {
@@ -140,13 +144,10 @@ export async function importInDesign(
     }
     // the background alone, so a customer can swap it; the lines and glyphs that go with the texts lie over it
     const bg = await page.background();
-    const textArea = page.textArea();
-    const { id: assetId } = await savePicture({ ...bg, ext: 'jpg', mime: 'image/jpeg' }, backgrounds, name, {
-      places,
-      role: 'background',
-      aspect,
-      metadata: { ...(textArea && { textArea }) },
-    });
+    // with where its texts go and how light it is there, so a wording moved onto it lands there in a colour that reads
+    const textArea = page.textArea() ?? undefined;
+    const tone = textArea ? await page.toneAt(bg.data, textArea) : undefined;
+    const { id: assetId } = await savePicture({ ...bg, ext: 'jpg', mime: 'image/jpeg' }, backgrounds, name, { places, role: 'background', aspect, textArea, tone });
     const decor = await page.decorLayer();
     const decorAssetId = decor
       ? (await savePicture({ ...decor, ext: 'png', mime: 'image/png' }, await folderId(FOLDERS.decor), `${name} · עיטורים`, { places, role: 'decor', aspect })).id
@@ -165,8 +166,14 @@ export async function importInDesign(
     });
     if ('conflict' in result) return result;
     ids.push(result.id);
+    // the page's texts, with their decoration, as one wording in the library: filed where the template is
+    if (textArea) {
+      const wordingEls = canvas.layers.content.filter((e) => e.type === 'text' || (e.type === 'image' && e.asset_id === decorAssetId));
+      const w = await saveWording({ name, places, aspect, page: canvas.page, area: textArea, elements: wordingEls, templateId: result.id });
+      if (w.added) wordings++;
+    }
     texts += canvas.layers.content.length;
     report.push(...(pages.length > 1 ? [`— ${name}`] : []), ...built.report);
   }
-  return { ids, texts, fontsAdded, missingFonts: [...missingFonts], ...saved, report };
+  return { ids, texts, wordings, fontsAdded, missingFonts: [...missingFonts], ...saved, report };
 }

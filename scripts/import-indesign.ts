@@ -39,7 +39,7 @@ async function main() {
     if ('conflict' in r) throw new Error(r.conflict);
     console.log(r.fontsAdded.length ? `fonts added: ${r.fontsAdded.join(', ')}` : 'no fonts added');
     if (r.missingFonts.length) console.log(`MISSING fonts: ${r.missingFonts.join(', ')}`);
-    console.log(`saved ${r.stickers} stickers, ${r.logos} logos`);
+    console.log(`saved ${r.stickers + r.logos} stickers, ${r.wordings} new wordings`);
     console.log(r.report.map((l) => '  ' + l).join('\n'));
     for (const id of r.ids) console.log(`draft template: /editor/${id}`);
     return;

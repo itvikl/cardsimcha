@@ -1,4 +1,5 @@
 import type { Category, ImageAsset } from '../types';
+import type { Box } from '../wordingFit';
 import { newId } from './ids';
 import { C, db, now } from './store';
 
@@ -38,6 +39,10 @@ export type AssetDoc = {
   role?: AssetRole;
   /** the page's width over its height, for a background or a part made for one page shape (missing: any shape) */
   aspect?: number;
+  /** a background's text area (where the designer set the texts), in mm on its page: a swapped-in wording goes there */
+  textArea?: Box;
+  /** how light the background is under its text area (relative luminance, 0 black to 1 white): the texts' colour follows */
+  tone?: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -64,6 +69,9 @@ const toImage = (a: AssetDoc): ImageAsset => ({
   height: a.height,
   createdAt: a.createdAt,
   ...(a.homeWallAt ? { homeWall: true } : {}),
+  ...(a.role && { role: a.role }),
+  ...(a.textArea && { textArea: a.textArea }),
+  ...(typeof a.tone === 'number' && { tone: a.tone }),
 });
 
 const oldestFirst = (a: { createdAt: string }, b: { createdAt: string }) => a.createdAt.localeCompare(b.createdAt);
@@ -80,7 +88,7 @@ export async function listCategories(): Promise<Category[]> {
 export async function listImages(): Promise<ImageAsset[]> {
   const rows = await db.pick<AssetDoc>(
     C.assets,
-    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt'],
+    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone'],
     ['workspaceId', '==', null],
     ['kind', '==', 'image'],
   );
@@ -156,6 +164,8 @@ export async function addImage(input: {
   places?: string[];
   role?: AssetRole;
   aspect?: number;
+  textArea?: Box;
+  tone?: number;
 }): Promise<ImageAsset | null> {
   return db.tx(async (t) => {
     const cat = await t.get<CollectionDoc>(C.collections, input.categoryId);
@@ -174,6 +184,8 @@ export async function addImage(input: {
       places: input.places ?? [],
       ...(input.role && { role: input.role }),
       ...(input.aspect !== undefined && { aspect: input.aspect }),
+      ...(input.textArea && { textArea: input.textArea }),
+      ...(input.tone !== undefined && { tone: input.tone }),
       createdAt: at,
       updatedAt: at,
     };
@@ -213,7 +225,7 @@ export async function fileKeyOfImage(file: string): Promise<string | null> {
 export async function listHomeWall(): Promise<ImageAsset[]> {
   const rows = await db.pick<AssetDoc>(
     C.assets,
-    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt'],
+    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone'],
     ['workspaceId', '==', null],
     ['kind', '==', 'image'],
   );
@@ -240,7 +252,7 @@ export async function setHomeWall(id: string, on: boolean): Promise<ImageAsset |
  */
 export async function refileImage(
   id: string,
-  input: { places: string[]; role?: AssetRole; aspect?: number; metadata?: Record<string, unknown> },
+  input: { places: string[]; role?: AssetRole; aspect?: number; textArea?: Box; tone?: number; metadata?: Record<string, unknown> },
 ): Promise<ImageAsset | null> {
   return db.tx(async (t) => {
     const a = await t.get<AssetDoc>(C.assets, id);
@@ -252,6 +264,9 @@ export async function refileImage(
       metadata,
       ...(input.role && { role: input.role }),
       ...(input.aspect !== undefined && { aspect: input.aspect }),
+      // the area and tone it was first saved with stay: the same picture on another page sets its texts elsewhere
+      ...(input.textArea && !a.textArea && { textArea: input.textArea }),
+      ...(input.tone !== undefined && a.tone === undefined && { tone: input.tone }),
       updatedAt: now(),
     });
     return toImage({ ...a, places });

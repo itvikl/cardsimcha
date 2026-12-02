@@ -1,3 +1,4 @@
+import { fitWording, type Box } from './wordingFit';
 import type { BackgroundLayer, CanvasDoc, CanvasElement, Feature, Field, Fill, LayerName, Locks, TextElement, WordingPart } from './types';
 
 export const PAGE_PRESETS = [
@@ -320,12 +321,20 @@ function background(v: unknown): BackgroundLayer | null {
     if (i.colorOverride !== undefined && !isColor(i.colorOverride)) return null;
     image = { asset_id: i.asset_id, fit: i.fit, ...(i.colorOverride !== undefined && { colorOverride: i.colorOverride as string }) };
   }
+  let text_area: BackgroundLayer['text_area'];
+  if (b.text_area !== undefined) {
+    const a = b.text_area as Record<string, unknown> | null;
+    const ok = (k: string) => typeof a?.[k] === 'number' && Number.isFinite(a[k] as number);
+    if (!a || !['x_mm', 'y_mm', 'w_mm', 'h_mm'].every(ok) || (a.w_mm as number) <= 0 || (a.h_mm as number) <= 0) return null;
+    text_area = { x_mm: a.x_mm as number, y_mm: a.y_mm as number, w_mm: a.w_mm as number, h_mm: a.h_mm as number };
+  }
   return {
     fill: fl,
     locks: l,
     ...(image && { image }),
     ...(f && { field: f }),
     ...(b.swap_collection_id !== undefined && { swap_collection_id: b.swap_collection_id as string }),
+    ...(text_area && { text_area }),
   };
 }
 
@@ -400,7 +409,7 @@ export function applyEdits(
   stored: CanvasDoc,
   incoming: unknown,
   actor: Actor,
-  assets: { id: string; categoryId: string; inTree?: boolean }[] = [],
+  assets: { id: string; categoryId: string; inTree?: boolean; role?: string; textArea?: Box; tone?: number }[] = [],
 ): CanvasDoc | null {
   if (actor === 'author') return validateDoc(incoming);
   const inc = incoming as { layers?: Record<string, unknown> } | null;
@@ -465,10 +474,16 @@ export function applyEdits(
   else if (sb && bg.locks.style && isColor(sb.fill?.color)) bg = { ...bg, fill: { type: 'solid', color: sb.fill.color } };
 
   const keep = (els: CanvasElement[]) => els.map(edit).filter((e): e is CanvasElement => e !== null);
-  return validateDoc({
-    ...stored,
-    layers: { background: bg, content: keep(stored.layers.content), overlay: keep(stored.layers.overlay) },
-  });
+  let doc: CanvasDoc = { ...stored, layers: { background: bg, content: keep(stored.layers.content), overlay: keep(stored.layers.overlay) } };
+  // a swapped background: the wording moves into its text area in a colour that reads on it, worked out here from the
+  // stored card (the customer may not move or resize the texts themselves)
+  const was = stored.layers.background.image?.asset_id;
+  const now = bg.image?.asset_id;
+  if (now && now !== was) {
+    const info = new Map(assets.map((a) => [a.id, a]));
+    doc = fitWording(doc, was ? info.get(was) : undefined, info.get(now), (id) => info.get(id)?.role === 'decor');
+  }
+  return validateDoc(doc);
 }
 
 /** what each feature lets the customer send: properties of the element, and of a text's font */

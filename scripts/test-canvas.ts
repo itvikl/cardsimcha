@@ -7,6 +7,7 @@ import { applyEdits, emptyDoc, features, FIELD_LOCKS, findElement, LOCKED, moveI
 import { migrateV1, toV2, type CanvasDocV1 } from '../src/lib/canvas-v1';
 import { DIVIDERS, newDivider } from '../src/lib/elements';
 import type { CanvasDoc, ImageElement, TextElement } from '../src/lib/types';
+import { DARK_TEXT, fitWording, readableColor } from '../src/lib/wordingFit';
 
 let n = 0;
 function test(name: string, fn: () => void) {
@@ -383,6 +384,80 @@ test('customer: an opened background fill takes a gradient; colour alone stays f
   assert.deepEqual(applyEdits(d, inc, 'customer', assets)!.layers.background.fill, { type: 'solid', color: '#111111' });
   d.layers.background.locks = { ...LOCKED, style: true, extra: ['fill'] };
   assert.deepEqual(applyEdits(d, inc, 'customer', assets)!.layers.background.fill, { type: 'linear', color: '#111111', color2: '#222222', angle: 45 });
+});
+
+// ---- a background swapped: the wording moves into the new text area (wordingFit.ts) ----------------------------------
+
+/** an imported card: background a-bg1 (text area 20,20 100x100, dark), a decoration layer, a sticker, two texts */
+function imported(): CanvasDoc {
+  const d = emptyDoc(210, 297);
+  d.layers.background = { fill: { type: 'solid', color: '#FFFFFF' }, image: { asset_id: 'a-bg1', fit: 'cover' }, locks: { ...LOCKED, content: true }, swap_collection_id: 'tree' };
+  const t = (id: string, y: number): TextElement => ({ id, type: 'text', x_mm: 20, y_mm: y, w_mm: 100, rotation: 0, text: id, align: 'center', locks: FIELD_LOCKS, field: { label: id }, font: { family: 'Heebo', weight: 400, size_pt: 20, color: '#F5D27A' }, design_color: '#F5D27A', design_size: 20 });
+  d.layers.content = [
+    { id: 'sticker', type: 'image', x_mm: 150, y_mm: 250, w_mm: 30, h_mm: 30, rotation: 0, asset_id: 'a-st', locks: { ...LOCKED, transform: true } } as ImageElement,
+    { id: 'decor', type: 'image', x_mm: 0, y_mm: 0, w_mm: 210, h_mm: 297, rotation: 0, asset_id: 'a-dec', locks: LOCKED } as ImageElement,
+    t('top', 20),
+    t('bottom', 100),
+  ];
+  return d;
+}
+const swapAssets = [
+  { id: 'a-bg1', categoryId: 'c', inTree: true, role: 'background', textArea: { x_mm: 20, y_mm: 20, w_mm: 100, h_mm: 100 }, tone: 0.02 },
+  { id: 'a-bg2', categoryId: 'c', inTree: true, role: 'background', textArea: { x_mm: 100, y_mm: 150, w_mm: 50, h_mm: 50 }, tone: 0.9 },
+  { id: 'a-plain', categoryId: 'c', inTree: true },
+  { id: 'a-dec', categoryId: 'c', role: 'decor' },
+  { id: 'a-st', categoryId: 'c', role: 'sticker' },
+];
+const swapInfo = new Map(swapAssets.map((a) => [a.id, a]));
+const isDecor = (id: string) => swapInfo.get(id)?.role === 'decor';
+
+test('fitWording: texts and decoration move and scale into the new text area; the sticker stays', () => {
+  const out = fitWording(imported(), swapInfo.get('a-bg1'), swapInfo.get('a-bg2'), isDecor);
+  const top = text(out, 'top');
+  // half the size, centred on the new area: 125 + (20 - 70) / 2 = 100
+  assert.deepEqual([top.x_mm, top.y_mm, top.w_mm, top.font.size_pt, top.design_size], [100, 150, 50, 10, 10]);
+  const decor = findElement(out, 'decor')!.el as ImageElement;
+  assert.deepEqual([decor.x_mm, decor.y_mm, decor.w_mm, decor.h_mm], [90, 140, 105, 148.5]);
+  const sticker = findElement(out, 'sticker')!.el as ImageElement;
+  assert.deepEqual([sticker.x_mm, sticker.y_mm, sticker.w_mm], [150, 250, 30]);
+});
+
+test('fitWording: a light colour on a light background turns dark; the designer colour comes back on a dark one', () => {
+  const light = fitWording(imported(), swapInfo.get('a-bg1'), swapInfo.get('a-bg2'), isDecor);
+  assert.equal(text(light, 'top').font.color, DARK_TEXT);
+  const back = fitWording(light, swapInfo.get('a-bg2'), swapInfo.get('a-bg1'), isDecor);
+  assert.equal(text(back, 'top').font.color, '#F5D27A');
+  assert.deepEqual([text(back, 'top').x_mm, text(back, 'top').y_mm, text(back, 'top').font.size_pt], [20, 20, 20]);
+  assert.equal(readableColor('#000000', 0.9), '#000000');
+});
+
+test('fitWording: a plain picture (no text area, no tone) leaves the wording as it is', () => {
+  const d = imported();
+  assert.deepEqual(fitWording(d, swapInfo.get('a-bg1'), swapInfo.get('a-plain'), () => false), d);
+});
+
+test('customer: swapping the background moves the wording on the server, whatever positions the client sent', () => {
+  const d = imported();
+  const inc = clone(d);
+  inc.layers.background.image = { asset_id: 'a-bg2', fit: 'cover' };
+  (inc.layers.content[2] as TextElement).x_mm = 3; // not the customer's to move
+  const out = applyEdits(d, inc, 'customer', swapAssets)!;
+  assert.equal(out.layers.background.image?.asset_id, 'a-bg2');
+  assert.deepEqual([text(out, 'top').x_mm, text(out, 'top').y_mm, text(out, 'top').font.color], [100, 150, DARK_TEXT]);
+  // saving again on the same background moves nothing
+  const again = applyEdits(out, clone(out), 'customer', swapAssets)!;
+  assert.deepEqual([text(again, 'top').x_mm, text(again, 'top').y_mm], [100, 150]);
+});
+
+test("fitWording: the card's own text area wins over its background's, and follows the swap", () => {
+  const d = imported();
+  // this page of the picture set its texts lower than the picture's first page did
+  d.layers.background.text_area = { x_mm: 20, y_mm: 120, w_mm: 100, h_mm: 100 };
+  const out = fitWording(d, swapInfo.get('a-bg1'), swapInfo.get('a-bg2'), isDecor);
+  // 'bottom' sat at y 100, 70 above the card's area's centre (170): half of that above the new centre (175)
+  assert.equal(text(out, 'bottom').y_mm, 140);
+  assert.deepEqual(out.layers.background.text_area, { x_mm: 100, y_mm: 150, w_mm: 50, h_mm: 50 });
+  assert.deepEqual(validateDoc(out)?.layers.background.text_area, { x_mm: 100, y_mm: 150, w_mm: 50, h_mm: 50 });
 });
 
 console.log(`\n${n} passed`);
