@@ -28,6 +28,9 @@ import { cropOf, fillLook, LINE_HEIGHT, maskPath, shapeLook, textLook } from '@/
 import { intersects, linesOf, snapBox, unionOf, type Box, type Mark } from '@/lib/snap';
 import { EditorRulers } from './EditorRulers';
 import { FontPicker } from './FontPicker';
+import { TopicBrowse } from './TopicBrowse';
+import type { BackgroundGroup } from '@/lib/data/tree';
+import type { StageBackground } from '@/lib/stage';
 import { LayersPanel } from './LayersPanel';
 import { TextStylesPicker } from './TextStylesPicker';
 import { InlineTextEditor } from './InlineTextEditor';
@@ -50,6 +53,26 @@ import type {
   Project,
   TextElement,
 } from '@/lib/types';
+
+/**
+ * What surrounds the card in the customer's editor: one of four photographed surfaces that come with the site (public/stage),
+ * a print shop's proofing table, or one the admin added for this card's places (key "img:<id>").
+ */
+const BUILT_IN_ROOMS = [
+  { key: 'marble', label: 'שיש', url: '/stage/marble.webp' },
+  { key: 'silk', label: 'משי', url: '/stage/silk.webp' },
+  { key: 'envelope', label: 'מעטפה', url: '/stage/envelope.webp' },
+  { key: 'lights', label: 'אורות ערב', url: '/stage/evening.webp' },
+  { key: 'press', label: 'חדר דפוס', url: '' },
+];
+
+/** whether a "#rrggbb" colour is light, so its sample sits on a dark chip */
+const isLightHex = (hex: string | undefined) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? '');
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150;
+};
 
 const PX = 3; // canvas pixels per mm at zoom 1
 /** how far inside the page's edge the safe area line runs, in mm: a print shop's cut can wander this much */
@@ -285,8 +308,15 @@ export default function Editor({ id }: { id: string }) {
   const [panel, setPanel] = useState<Panel>('text');
   const [library, setLibrary] = useState<{ categories: Category[]; images: ImageAsset[] }>({ categories: [], images: [] });
   const [libCat, setLibCat] = useState<string>('');
+  /** the author's image libraries by topic (the occasion tree) or by folder */
+  const [libMode, setLibMode] = useState<'topic' | 'folder'>('topic');
+  /** the customer's open tab: the details, the look (background and pictures) or the assistant */
+  const [custTab, setCustTab] = useState<'text' | 'look' | 'ai'>('text');
   /** the backgrounds this card's place in the occasion tree offers (its places and the nodes above them) */
   const [treeBg, setTreeBg] = useState<Set<string>>(() => new Set());
+  /** the same, by the place each is filed on (the card's own first), and the one a chip chose */
+  const [treeGroups, setTreeGroups] = useState<BackgroundGroup[]>([]);
+  const [treeSpot, setTreeSpot] = useState<string | null>(null);
   const [zoomOverride, setZoomOverride] = useState<number | null>(null);
   const [fit, setFit] = useState(0.5);
   const [save, setSave] = useState<SaveState>('saved');
@@ -312,8 +342,10 @@ export default function Editor({ id }: { id: string }) {
       try {
         const [pRes, lRes] = await Promise.all([fetch(`/api/projects/${id}`), fetch('/api/library')]);
         if (!pRes.ok) throw new Error(pRes.status === 404 ? 'העיצוב לא נמצא' : 'טעינת העיצוב נכשלה');
-        const p: Project & { canManage: boolean; canAgent: boolean; treeBackgrounds?: string[] } = await pRes.json();
+        const p: Project & { canManage: boolean; canAgent: boolean; treeBackgrounds?: string[]; treeBackgroundGroups?: BackgroundGroup[]; stageBackgrounds?: StageBackground[] } = await pRes.json();
         setTreeBg(new Set(p.treeBackgrounds ?? []));
+        setTreeGroups(p.treeBackgroundGroups ?? []);
+        setStageExtra(p.stageBackgrounds ?? []);
         setCanManage(p.canManage);
         setCanAgent(p.canAgent);
         setPubStatus(p.status);
@@ -525,6 +557,24 @@ export default function Editor({ id }: { id: string }) {
   const found = doc && selectedId ? findElement(doc, selectedId) : null;
   const selected = found?.el ?? null;
   const assetById = useMemo(() => new Map(library.images.map((i) => [i.id, i])), [library.images]);
+
+  // the customer's surround: kept in the browser, with the ones the admin added for this card
+  const [room, setRoomState] = useState('marble');
+  const [stageExtra, setStageExtra] = useState<StageBackground[]>([]);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('stage-room-v1');
+      if (saved) setRoomState(saved);
+    } catch {}
+  }, []);
+  const setRoom = (r: string) => {
+    setRoomState(r);
+    try {
+      localStorage.setItem('stage-room-v1', r);
+    } catch {}
+  };
+  const roomChoices = [...BUILT_IN_ROOMS, ...stageExtra.map((s) => ({ key: 'img:' + s.id, label: s.name, url: `/api/uploads/${s.file}` }))];
+  const roomNow = roomChoices.find((c) => c.key === room) ?? roomChoices[0];
 
   const addElement = (el: CanvasElement, layer: LayerName = 'content') => {
     change((d) => addTo(d, el, layer));
@@ -880,6 +930,17 @@ export default function Editor({ id }: { id: string }) {
   const pageW = doc.page.width_mm * PX;
   const pageH = doc.page.height_mm * PX;
   const libImages = library.images.filter((i) => i.categoryId === libCat);
+
+  /** the switch between the library by topic and by folder */
+  const libModeSwitch = (
+    <div className="seg" role="group" aria-label="חלוקת הספרייה">
+      {([['topic', 'לפי נושא'], ['folder', 'לפי תיקייה']] as const).map(([key, label]) => (
+        <button key={key} type="button" aria-pressed={libMode === key} onClick={() => setLibMode(key)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
   const saveLabel = { saved: 'נשמר', saving: 'שומר…', dirty: 'שינויים לא שמורים', error: 'השמירה נכשלה, מנסה שוב בעריכה הבאה' }[save];
 
   const full = canManage && !preview;
@@ -888,6 +949,12 @@ export default function Editor({ id }: { id: string }) {
   const swappables = elements.filter((e): e is ImageElement => e.type === 'image' && e.locks.content);
   const textFields = elements.filter((e): e is TextElement => e.type === 'text' && (e.locks.content || e.locks.style));
   const bgChoice = bg.locks.content || bg.locks.style;
+  const custTabs = [
+    { id: 'text' as const, label: 'פרטים', show: textFields.length > 0 },
+    { id: 'look' as const, label: 'רקע ותמונות', show: bgChoice || swappables.length > 0 },
+    { id: 'ai' as const, label: 'עוזר AI', show: canAgent && (textFields.length > 0 || swappables.length > 0 || bgChoice) },
+  ].filter((x) => x.show);
+  const openTab = custTabs.find((x) => x.id === custTab)?.id ?? custTabs[0]?.id;
   const textEl = selected?.type === 'text' ? selected : null;
   const textFamily = textEl ? families.find((f) => f.family === textEl.font.family) : undefined;
   const textWeights = textEl ? [...new Set([...(textFamily?.weights ?? []), textEl.font.weight])].sort((a, b) => a - b) : [];
@@ -1305,14 +1372,33 @@ export default function Editor({ id }: { id: string }) {
     if (options.length === 0) {
       return <span className="status">{collection === TREE_SWAP ? 'עוד לא שויכו רקעים למקום של העיצוב הזה בעץ.' : 'אין תמונות להחלפה.'}</span>;
     }
+    // backgrounds from the tree, by topic: the card's own kind first, then the event and the category above it
+    const chosen = collection === TREE_SWAP && treeGroups.length > 1 ? treeGroups.find((g) => g.id === treeSpot) : undefined;
+    const shown = chosen ? options.filter((i) => chosen.assets.includes(i.id)) : options;
     return (
+      <div style={{ display: 'grid', gap: 10 }}>
+        {collection === TREE_SWAP && treeGroups.length > 1 && (
+          <div className="topic-row" role="group" aria-label="נושא">
+            <button type="button" className="topic-chip" aria-pressed={!chosen} onClick={() => setTreeSpot(null)}>
+              הכל
+              <span className="topic-chip-n">{options.length}</span>
+            </button>
+            {treeGroups.map((g) => (
+              <button key={g.id} type="button" className="topic-chip" aria-pressed={chosen?.id === g.id} onClick={() => setTreeSpot(g.id)}>
+                {g.name}
+                <span className="topic-chip-n">{g.assets.filter((a) => treeBg.has(a)).length}</span>
+              </button>
+            ))}
+          </div>
+        )}
       <div className="pick-grid">
-        {options.map((img) => (
+        {shown.map((img) => (
           <button key={img.id} type="button" className="pick" title={img.name} aria-pressed={img.id === current} onClick={() => pick(img)}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={uploadUrl(img)} alt={img.name} />
           </button>
         ))}
+      </div>
       </div>
     );
   };
@@ -1416,7 +1502,7 @@ export default function Editor({ id }: { id: string }) {
               <p>ממלאים, בוחרים צבע, וזהו. הכרטיס מתעדכן מולכם.</p>
             </header>
             {hintOpen && (
-              <div className="hint" style={{ order: -2 }} role="note">
+              <div className="hint" style={{ order: -3 }} role="note">
                 <span>טיפ: לחצו על טקסט בכרטיס כדי לערוך אותו, וגררו אותו כדי להזיז. הצבעים נמצאים ליד כל שדה.</span>
                 <button
                   className="hint-x"
@@ -1432,7 +1518,16 @@ export default function Editor({ id }: { id: string }) {
                 </button>
               </div>
             )}
-            {canAgent && (textFields.length > 0 || swappables.length > 0 || bgChoice) && (
+            {custTabs.length > 1 && (
+              <div className="cust-tabs" role="tablist" aria-label="חלקי העריכה" style={{ order: -2 }}>
+                {custTabs.map((x) => (
+                  <button key={x.id} type="button" role="tab" id={`ct-${x.id}`} aria-selected={openTab === x.id} aria-controls="cust-body" onClick={() => setCustTab(x.id)}>
+                    {x.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {openTab === 'ai' && (
               <div style={{ order: -2 }}>
                 <AgentPanel
                   projectId={id}
@@ -1444,11 +1539,17 @@ export default function Editor({ id }: { id: string }) {
                 />
               </div>
             )}
-            {textFields.length === 0 && swappables.length === 0 && !bgChoice ? (
+            {custTabs.length === 0 ? (
               <p className="status">בתבנית הזו אין שדות לעריכה.</p>
             ) : (
-              textFields.map((f) => (
+              openTab === 'text' && textFields.map((f) => (
                 <div key={f.id} className={'field field-card' + (aiTouched.has(f.id) ? ' ai-touched' : '')}>
+                  <span className="field-chip" aria-hidden="true" data-light={isLightHex(f.font.color)} style={{ color: f.font.color, fontFamily: `'${f.font.family}', serif` }}>
+                    Aa
+                  </span>
+                  <span className="field-peek" aria-hidden="true" style={{ fontFamily: `'${f.font.family}', serif` }}>
+                    {f.text.replace(/\s+/g, ' ').trim() || '…'}
+                  </span>
                   <div className="field-head">
                     <label htmlFor={`f-${f.id}`}>{f.field?.label || 'טקסט'}</label>
                     {f.locks.style &&
@@ -1476,7 +1577,7 @@ export default function Editor({ id }: { id: string }) {
                 </div>
               ))
             )}
-            {bgChoice && (
+            {openTab === 'look' && bgChoice && (
               <div className={'field field-card' + (aiTouched.has('background') ? ' ai-touched' : '')} style={{ order: -1 }}>
                 <span className="field-label">{bg.field?.label || 'רקע'}</span>
                 {bg.locks.content &&
@@ -1498,7 +1599,7 @@ export default function Editor({ id }: { id: string }) {
                 </div>
               </div>
             )}
-            {swappables.map((el) => (
+            {openTab === 'look' && swappables.map((el) => (
               <div key={el.id} className={'field field-card' + (aiTouched.has(el.id) ? ' ai-touched' : '')} style={{ order: -1 }}>
                 <span className="field-label">{el.field?.label || 'תמונה'}</span>
                 {imagePicker(el.swap_collection_id, el.colorOverride ? undefined : el.asset_id, (img) => patchElement(el.id, { asset_id: img.id, colorOverride: undefined }))}
@@ -1569,8 +1670,29 @@ export default function Editor({ id }: { id: string }) {
               )}
               {panel === 'images' && (
                 <>
-            <div>
-              {library.categories.length === 0 ? (
+            <div style={{ display: 'grid', gap: 10 }}>
+              {libModeSwitch}
+              {libMode === 'topic' ? (
+                <TopicBrowse images={library.images}>
+                  {(shown) =>
+                    shown.length === 0 ? (
+                      <p className="status">אין תמונות בנושא הזה.</p>
+                    ) : (
+                      <>
+                        <div className="pick-grid">
+                          {shown.map((img) => (
+                            <button key={img.id} className="pick" title={`${img.name}: הוספה לכרטיס`} onClick={() => addImage(img)}>
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={uploadUrl(img)} alt={img.name} />
+                            </button>
+                          ))}
+                        </div>
+                        <p className="status">לחיצה מוסיפה את התמונה לכרטיס. לתמונת רקע: בטלו את הבחירה ובחרו בהגדרות העמוד.</p>
+                      </>
+                    )
+                  }
+                </TopicBrowse>
+              ) : library.categories.length === 0 ? (
                 <p className="status">
                   אין עדיין תיקיות. <Link href="/categories" style={{ textDecoration: 'underline' }}>צרו תיקייה והוסיפו תמונות</Link>.
                 </p>
@@ -1641,9 +1763,36 @@ export default function Editor({ id }: { id: string }) {
                       {imagePicker(TREE_SWAP, bg.image?.asset_id, (img) => patchBackground({ image: { asset_id: img.id, fit: bg.image?.fit ?? 'cover' } }))}
                     </>
                   )}
-                  <span className="status">{bg.image ? 'להחלפה' : 'להוספה'}, בחרו תמונה מהתיקייה שנבחרה בפאנל התמונות:</span>
-                  {libImages.length > 0 &&
-                    imagePicker(libCat, bg.image?.asset_id, (img) => patchBackground({ image: { asset_id: img.id, fit: bg.image?.fit ?? 'cover' } }))}
+                  <span className="status">{bg.image ? 'להחלפה' : 'להוספה'}, בחרו תמונה מהספרייה:</span>
+                  {libModeSwitch}
+                  {libMode === 'topic' ? (
+                    <TopicBrowse images={library.images}>
+                      {(shown) =>
+                        shown.length === 0 ? (
+                          <span className="status">אין תמונות בנושא הזה.</span>
+                        ) : (
+                          <div className="pick-grid">
+                            {shown.map((img) => (
+                              <button
+                                key={img.id}
+                                type="button"
+                                className="pick"
+                                title={img.name}
+                                aria-pressed={img.id === bg.image?.asset_id}
+                                onClick={() => patchBackground({ image: { asset_id: img.id, fit: bg.image?.fit ?? 'cover' } })}
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={uploadUrl(img)} alt={img.name} />
+                              </button>
+                            ))}
+                          </div>
+                        )
+                      }
+                    </TopicBrowse>
+                  ) : (
+                    libImages.length > 0 &&
+                    imagePicker(libCat, bg.image?.asset_id, (img) => patchBackground({ image: { asset_id: img.id, fit: bg.image?.fit ?? 'cover' } }))
+                  )}
                   {bg.image && (
                     <div className="row">
                       <div className="seg" role="group" aria-label="התאמת התמונה">
@@ -1739,7 +1888,27 @@ export default function Editor({ id }: { id: string }) {
           </aside>
         )}
 
-        <div className="work-stage">
+        <div
+          className="work-stage"
+          data-room={full ? undefined : BUILT_IN_ROOMS.some((r) => r.key === roomNow.key) ? roomNow.key : 'custom'}
+          style={!full && roomNow.key.startsWith('img:') ? { backgroundImage: `url("${roomNow.url}")` } : undefined}
+        >
+          {!full && (
+            <div className="room-switch" role="group" aria-label="רקע סביב הכרטיס">
+              {roomChoices.map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  className={c.url ? undefined : 'room-press'}
+                  aria-pressed={roomNow.key === c.key}
+                  aria-label={c.label}
+                  title={c.label}
+                  style={c.url ? { backgroundImage: `url("${c.url}")` } : undefined}
+                  onClick={() => setRoom(c.key)}
+                />
+              ))}
+            </div>
+          )}
         <div className="stage-wrap" ref={wrapRef} onMouseDown={(e) => e.target === e.currentTarget && setSelectedId(null)}>
           <div
             className={'stage-frame' + (aiBusy ? ' ai-working' : '') + (aiTouched.size ? ' ai-done' : '')}

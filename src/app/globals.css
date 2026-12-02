@@ -368,6 +368,15 @@ label.field, .field { display: grid; gap: 6px; font-size: 14px; color: var(--mut
 .editor aside .field, .editor aside .pick, .editor aside > * { min-width: 0; }
 .editor .stage-wrap { overflow: auto; background: radial-gradient(60% 50% at 50% 0%, #dff0e7 0%, rgba(223, 240, 231, 0) 70%), #e7eeea; display: grid; place-items: center; padding: 28px; }
 .panel-title { font-size: 13px; font-weight: 800; color: var(--brand-text); margin: 0 0 8px; letter-spacing: 0.02em; }
+/* the author's library by topic: rows of chips, one row per level of the tree */
+.topic-browse { display: grid; gap: 10px; }
+.topic-rows { display: grid; gap: 6px; }
+.topic-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.topic-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 1px solid var(--w-line, #dfe6e2); border-radius: 999px; background: #fff; color: var(--w-ink, #1b1f1c); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.topic-chip:hover:not(:disabled) { border-color: #b9cfc4; }
+.topic-chip[aria-pressed='true'] { border-color: var(--w-green, #2f5d46); background: var(--w-green-soft, #e4ece3); color: var(--w-green, #2f5d46); font-weight: 700; }
+.topic-chip:disabled { opacity: 0.45; cursor: default; }
+.topic-chip-n { font-size: 11px; font-weight: 600; opacity: 0.7; }
 .pick-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .pick { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 12px; padding: 3px; background: #fff; cursor: pointer; display: grid; place-items: center; transition: border-color 0.15s, transform 0.15s; }
 .pick:hover { border-color: var(--brand-2); transform: translateY(-1px); }
@@ -537,6 +546,61 @@ label.field, .field { display: grid; gap: 6px; font-size: 14px; color: var(--mut
 .panel-foot { display: grid; gap: 4px; padding-top: 12px; border-top: 1px dashed var(--line); }
 .panel-foot p { margin: 0; font-size: 13px; color: var(--muted); }
 
+/* the customer's stage: photographed surfaces behind the card (public/stage), or a print shop's proofing table; the author keeps the checkered ground */
+.room-switch { position: absolute; bottom: 20px; left: 18px; z-index: 5; max-width: calc(100% - 36px); display: flex; gap: 8px; padding: 7px; overflow-x: auto; border-radius: 999px; background: rgba(255, 255, 255, 0.94); box-shadow: 0 8px 22px -10px rgba(15, 29, 24, 0.35); }
+.room-switch button { flex: none; width: 36px; height: 36px; padding: 0; border: 2px solid rgba(255, 255, 255, 0.9); border-radius: 50%; background: center / cover no-repeat #e7e2d8; box-shadow: 0 0 0 1px rgba(30, 36, 32, 0.25); cursor: pointer; }
+.room-switch button:hover { box-shadow: 0 0 0 1px rgba(30, 36, 32, 0.55); }
+.room-switch button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--w-green, #2f5d46); }
+.room-switch button:focus-visible { outline: 3px solid var(--w-green, #2f5d46); outline-offset: 2px; }
+.room-switch .room-press { background: linear-gradient(rgba(255, 255, 255, 0.55) 1px, transparent 1px) 0 0 / 9px 9px, linear-gradient(90deg, rgba(255, 255, 255, 0.55) 1px, transparent 1px) 0 0 / 9px 9px, #8fa196; }
+.editor.customer .work-stage[data-room='marble'] { background: url('/stage/marble.webp') center / cover no-repeat, #efe9df; }
+.editor.customer .work-stage[data-room='silk'] { background: url('/stage/silk.webp') center / cover no-repeat, #efe6d6; }
+.editor.customer .work-stage[data-room='envelope'] { background: url('/stage/envelope.webp') center / cover no-repeat, #f1e9dc; }
+.editor.customer .work-stage[data-room='lights'] { background: url('/stage/evening.webp') center / cover no-repeat, #3a2c20; }
+.editor.customer .work-stage[data-room='custom'] { background-color: #efe9df; background-size: cover; background-position: center; background-repeat: no-repeat; }
+
+/* a print shop's proofing table: a cutting mat under a lamp, crop marks and a colour bar round the sheet */
+.editor.customer .work-stage[data-room='press'] {
+  background:
+    radial-gradient(120% 90% at 50% 50%, rgba(0, 0, 0, 0) 55%, rgba(28, 44, 36, 0.22) 100%),
+    radial-gradient(60% 46% at 50% 0%, rgba(255, 250, 232, 0.8), rgba(255, 250, 232, 0) 72%),
+    linear-gradient(rgba(255, 255, 255, 0.5) 1px, transparent 1px) 0 0 / 60px 60px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.5) 1px, transparent 1px) 0 0 / 60px 60px,
+    linear-gradient(rgba(255, 255, 255, 0.2) 1px, transparent 1px) 0 0 / 12px 12px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.2) 1px, transparent 1px) 0 0 / 12px 12px,
+    #bfcac3;
+}
+.editor.customer .work-stage[data-room='press'] .stage-frame::before {
+  content: ''; position: absolute; inset: -26px; pointer-events: none;
+  background:
+    linear-gradient(#1c2420, #1c2420) 26px 0 / 1px 14px no-repeat,
+    linear-gradient(#1c2420, #1c2420) 0 26px / 14px 1px no-repeat,
+    linear-gradient(#1c2420, #1c2420) calc(100% - 26px) 0 / 1px 14px no-repeat,
+    linear-gradient(#1c2420, #1c2420) 100% 26px / 14px 1px no-repeat,
+    linear-gradient(#1c2420, #1c2420) 26px 100% / 1px 14px no-repeat,
+    linear-gradient(#1c2420, #1c2420) 0 calc(100% - 26px) / 14px 1px no-repeat,
+    linear-gradient(#1c2420, #1c2420) calc(100% - 26px) 100% / 1px 14px no-repeat,
+    linear-gradient(#1c2420, #1c2420) 100% calc(100% - 26px) / 14px 1px no-repeat;
+}
+.editor.customer .work-stage[data-room='press'] .stage-frame::after {
+  content: ''; position: absolute; left: 0; top: calc(100% + 32px); width: 64px; height: 8px; pointer-events: none;
+  background: linear-gradient(90deg, #00aeef 0 25%, #ec008c 0 50%, #fff200 0 75%, #1c2420 0);
+}
+
+/* the sheet itself: a soft shadow on the photographed surfaces, a short hard one on the mat */
+.editor.customer .work-stage[data-room='marble'] .stage-frame,
+.editor.customer .work-stage[data-room='silk'] .stage-frame,
+.editor.customer .work-stage[data-room='envelope'] .stage-frame,
+.editor.customer .work-stage[data-room='lights'] .stage-frame,
+.editor.customer .work-stage[data-room='custom'] .stage-frame { box-shadow: 0 24px 40px -22px rgba(40, 28, 14, 0.55), 0 6px 14px -6px rgba(40, 28, 14, 0.35); }
+.editor.customer .work-stage[data-room='press'] .stage-frame { box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2), 0 18px 30px -16px rgba(20, 30, 24, 0.55), 0 4px 10px -4px rgba(20, 30, 24, 0.3); }
+
+/* the customer's tabs: the details, the look, the assistant */
+.cust-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: #eef1ef; overflow-x: auto; }
+.cust-tabs button { flex: 1 1 0; min-height: 42px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: #3c4a44; font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.cust-tabs button[aria-selected='true'] { background: #fff; color: var(--w-ink, #1b1f1c); box-shadow: 0 1px 3px rgba(15, 29, 24, 0.15); }
+.cust-tabs button:focus-visible { outline: 3px solid var(--w-green, #2f5d46); outline-offset: 1px; }
+
 /* tip */
 .editor-wrap .hint { background: #fff; border: 1px solid var(--line); border-inline-start: 3px solid var(--gold); color: var(--text); font-weight: 400; box-shadow: var(--shadow); }
 .editor-wrap .hint-x { color: var(--muted); }
@@ -563,6 +627,52 @@ label.field, .field { display: grid; gap: 6px; font-size: 14px; color: var(--mut
 .editor-wrap .swatch-picker::-webkit-color-swatch-wrapper { padding: 0; }
 .editor-wrap .swatch-picker::-webkit-color-swatch { border: 0; opacity: 0; }
 .editor-wrap .swatch-picker::-moz-color-swatch { border: 0; opacity: 0; }
+
+
+/* the customer's fields: a list of live rows. Each row shows the text as it is on the card (its own font, a chip in its colour);
+   the one being written opens in place into a large field with its colour dots, and the others fold back to one line */
+.editor.customer .left { gap: 8px; }
+.editor.customer .left .field-card:has(textarea) {
+  position: relative; display: grid; grid-template-columns: 46px minmax(0, 1fr); grid-template-areas: 'chip label' 'chip peek' 'chip text' 'chip dots' 'chip extra';
+  column-gap: 14px; row-gap: 2px; align-items: center; padding: 12px 14px; border: 1px solid #ece8de; border-radius: 20px; background: #fff;
+  box-shadow: 0 1px 2px rgba(40, 32, 20, 0.04); transition: border-color 0.2s, box-shadow 0.25s, background-color 0.2s;
+}
+.editor.customer .left .field-card:has(textarea):hover { border-color: #d9d2c1; box-shadow: 0 6px 18px -12px rgba(40, 32, 20, 0.35); }
+.editor.customer .left .field-card:has(textarea):focus-within {
+  border-color: transparent; background: #fffdf8; align-items: start; padding: 16px 16px 14px;
+  box-shadow: 0 0 0 1.5px #1b1f1c, 0 18px 36px -20px rgba(40, 32, 20, 0.45);
+}
+/* the sample: "Aa" in the field's own font and colour, on a chip that keeps a light colour readable */
+.editor.customer .left .field-chip { grid-area: chip; align-self: start; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; background: #f3f0e8; font-size: 19px; font-weight: 700; line-height: 1; transition: transform 0.25s; }
+.editor.customer .left .field-chip[data-light='true'] { background: #26302b; }
+.editor.customer .left .field-card:has(textarea):focus-within .field-chip { transform: scale(1.06) rotate(-4deg); }
+.editor.customer .left .field-card:has(textarea) .field-head { display: contents; }
+.editor.customer .left .field-card:has(textarea) .field-head label { grid-area: label; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: #9a917c; }
+.editor.customer .left .field-card:has(textarea):focus-within .field-head label { color: #8a6a32; }
+/* a click anywhere on a folded row reaches its label, which focuses the field and so opens it */
+.editor.customer .left .field-card:has(textarea) .field-head label::after { content: ''; position: absolute; inset: 0; cursor: pointer; border-radius: inherit; }
+.editor.customer .left .field-card:has(textarea):focus-within .field-head label::after { display: none; }
+.editor.customer .left .field-peek { grid-area: peek; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; line-height: 1.35; color: #1b1f1c; }
+.editor.customer .left .field-card:has(textarea):focus-within .field-peek { display: none; }
+/* folded, the field stays in the page (so its label can focus it) but takes no room */
+.editor.customer .left .field-card:has(textarea) textarea {
+  grid-area: text; width: 100%; height: 0; min-height: 0; padding: 0; border: 0; margin: 0; opacity: 0; overflow: hidden; background: none; box-shadow: none; resize: none; pointer-events: none;
+  font-family: var(--serif, inherit); font-size: 21px; line-height: 1.45; color: #1b1f1c; field-sizing: content;
+}
+.editor.customer .left .field-card:has(textarea):focus-within textarea {
+  height: auto; min-height: 44px; max-height: 240px; padding: 4px 0 6px; opacity: 1; overflow: auto; pointer-events: auto; animation: field-open 0.28s var(--ease, ease);
+}
+.editor.customer .left .field-card:has(textarea) textarea:focus { background: none; border: 0; box-shadow: none; }
+.editor.customer .left .field-card:has(textarea) .swatches { grid-area: dots; display: none; gap: 8px; padding: 0; margin-top: 8px; background: none; }
+.editor.customer .left .field-card:has(textarea):focus-within .swatches { display: flex; animation: field-open 0.28s var(--ease, ease); }
+.editor.customer .left .field-card:has(textarea) .swatch,
+.editor.customer .left .field-card:has(textarea) .swatch-picker { width: 26px !important; height: 26px !important; border: 2px solid #fff !important; box-shadow: 0 0 0 1px rgba(40, 32, 20, 0.22); outline: none; }
+.editor.customer .left .field-card:has(textarea) .swatch[aria-pressed='true'] { box-shadow: 0 0 0 2px #1b1f1c; transform: scale(1.1); }
+.editor.customer .left .field-card:has(textarea) > .btn { grid-area: extra; display: none; justify-self: start; margin-top: 8px; }
+.editor.customer .left .field-card:has(textarea):focus-within > .btn { display: inline-flex; }
+@keyframes field-open { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (hover: none) { .editor.customer .left .field-card:has(textarea) .field-head label::after { cursor: default; } }
+@media (prefers-reduced-motion: reduce) { .editor.customer .left .field-card:has(textarea) textarea, .editor.customer .left .swatches, .editor.customer .left .field-chip { animation: none !important; transition: none !important; } }
 
 /* AI assistant: the dark "concierge" card, same black-and-gold as the home page */
 .agent {

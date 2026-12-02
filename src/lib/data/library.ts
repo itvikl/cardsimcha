@@ -28,6 +28,8 @@ export type AssetDoc = {
   metadata: string;
   /** where it is filed in the occasion tree */
   places: string[];
+  /** when the admin picked it for the home page's wall (ISO), or null / missing */
+  homeWallAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -42,6 +44,7 @@ const toImage = (a: AssetDoc): ImageAsset => ({
   width: a.width,
   height: a.height,
   createdAt: a.createdAt,
+  ...(a.homeWallAt ? { homeWall: true } : {}),
 });
 
 const oldestFirst = (a: { createdAt: string }, b: { createdAt: string }) => a.createdAt.localeCompare(b.createdAt);
@@ -58,7 +61,7 @@ export async function listCategories(): Promise<Category[]> {
 export async function listImages(): Promise<ImageAsset[]> {
   const rows = await db.pick<AssetDoc>(
     C.assets,
-    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt'],
+    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt'],
     ['workspaceId', '==', null],
     ['kind', '==', 'image'],
   );
@@ -179,4 +182,29 @@ export async function fileKeyOfImage(file: string): Promise<string | null> {
   if (!id) return null;
   const a = await db.get<AssetDoc>(C.assets, id);
   return a && a.fileKey.endsWith(`/${file}`) ? a.fileKey : null;
+}
+
+/** the images the admin picked for the wall behind the home page's ring, in the order they were picked */
+export async function listHomeWall(): Promise<ImageAsset[]> {
+  const rows = await db.pick<AssetDoc>(
+    C.assets,
+    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt'],
+    ['workspaceId', '==', null],
+    ['kind', '==', 'image'],
+  );
+  return rows
+    .filter((a) => a.homeWallAt)
+    .sort((a, b) => a.homeWallAt!.localeCompare(b.homeWallAt!))
+    .map(toImage);
+}
+
+/** picks an image for the wall, or takes it off; null when it is missing */
+export async function setHomeWall(id: string, on: boolean): Promise<ImageAsset | null> {
+  return db.tx(async (t) => {
+    const a = await t.get<AssetDoc>(C.assets, id);
+    if (!a) return null;
+    const homeWallAt = on ? (a.homeWallAt ?? now()) : null;
+    t.update(C.assets, id, { homeWallAt, updatedAt: now() });
+    return toImage({ ...a, homeWallAt });
+  });
 }

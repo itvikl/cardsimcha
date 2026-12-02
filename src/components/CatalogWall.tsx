@@ -21,11 +21,11 @@ type Published = {
 /**
  * One order for the first screen, so the eye always has one thing to follow: the wall is laid, the title comes down
  * word by word (wall.module.css times that part), the ring's cards set off as the last word settles, and the
- * holiday's moment comes once they have all landed (the ring's entrance takes about 4.4 s for its nine cards).
+ * holiday's moment comes once they have all landed (the ring's drop takes about 2.7 s for its nine cards).
  */
 const ENTRANCE: Record<RingId, Entrance> = {
-  calm: { ringDelay: 2.8, holidayDelay: 8000, calmRing: true },
-  show: { ringDelay: 2.8, holidayDelay: 8000 },
+  calm: { ringDelay: 2.8, holidayDelay: 6500, calmRing: true },
+  show: { ringDelay: 2.8, holidayDelay: 6500 },
 };
 
 /** the ring on trial: the home page's ring with less movement, or as it is today */
@@ -155,6 +155,8 @@ function SeasonLine() {
  */
 export function CatalogWall() {
   const [designs, setDesigns] = useState<Published[]>([]);
+  /** the pictures (backgrounds) the admin picked, shown on the wall beside the designs */
+  const [pictures, setPictures] = useState<string[]>([]);
   // how many plates cover the wall (it is wider than the screen, and as tall as it)
   const [count, setCount] = useState(0);
 
@@ -174,9 +176,12 @@ export function CatalogWall() {
     Promise.all([
       fetch('/api/templates').then((r) => (r.ok ? r.json() : [])),
       fetch('/api/carousel').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetch('/api/home-wall').then((r) => (r.ok ? r.json() : [])).catch(() => []),
     ])
-      .then(([templates, carousel]: [Published[], CarouselSetting[]]) => {
+      .then(([templates, carousel, picked]: [Published[], CarouselSetting[], { file: string }[]]) => {
         const ratio = (t: Published) => t.width_mm / t.height_mm;
+        // what the admin picked is shown as picked; only the fallback (everything) is kept to finished private cards and posts
+        const starred = templates.filter((t) => t.thumbnail && t.featuredAt);
         const shown = templates.filter(
           (t) =>
             t.thumbnail &&
@@ -185,16 +190,16 @@ export function CatalogWall() {
             // cards and posts; a roll-up or a banner reads as a blank strip on a catalogue page
             ratio(t) > 0.55 && ratio(t) < 1.1,
         );
-        // the designs the admin starred for the home page make the catalogue; until there are any, all of them do
-        const starred = shown.filter((t) => t.featuredAt);
-        setDesigns(starred.length ? starred : shown);
+        // what the admin picked for the home page (designs starred, backgrounds picked) makes the catalogue; until there is anything, all the designs do
+        setPictures(picked.map((i) => `/api/uploads/${i.file}`));
+        setDesigns(starred.length || picked.length ? starred : shown);
       })
       .catch(() => {});
   }, []);
 
-  // one kind after another, so no two neighbours are alike; repeated in whole rounds to fill the wall
+  // one kind after another, so no two neighbours are alike; the picked pictures are spread among them; repeated in whole rounds to fill the wall
   const plates = useMemo(() => {
-    if (!designs.length || !count) return [];
+    if ((!designs.length && !pictures.length) || !count) return [];
     const order = PRIVATE_GROUPS.flatMap((g) => g.topics);
     const rank = (t: Published) => {
       const i = order.indexOf(t.topic || GENERAL_TOPIC);
@@ -205,10 +210,15 @@ export function CatalogWall() {
       const key = t.topic || GENERAL_TOPIC;
       byTopic.set(key, [...(byTopic.get(key) ?? []), t]);
     }
-    const round: Published[] = [];
-    for (let i = 0; round.length < designs.length; i++) for (const list of byTopic.values()) if (list[i]) round.push(list[i]);
+    const kinds: string[] = [];
+    for (let i = 0; kinds.length < designs.length; i++) for (const list of byTopic.values()) if (list[i]) kinds.push(list[i].thumbnail!);
+    const round: string[] = [];
+    for (let i = 0; round.length < kinds.length + pictures.length; i++) {
+      if (kinds[i]) round.push(kinds[i]);
+      if (pictures[i]) round.push(pictures[i]);
+    }
     return Array.from({ length: count }, (_, i) => round[i % round.length]);
-  }, [designs, count]);
+  }, [designs, pictures, count]);
 
   return (
     <>
@@ -216,10 +226,10 @@ export function CatalogWall() {
       <div className={s.paper} aria-hidden="true" />
       <div className={s.wall} aria-hidden="true">
         <div className={s.plates}>
-          {plates.map((t, i) => (
+          {plates.map((src, i) => (
             <figure key={i} className={s.plate} style={{ '--i': i } as CSSProperties}>
               <span className={s.mount}>
-                <img src={t.thumbnail!} alt="" decoding="async" />
+                <img src={src} alt="" decoding="async" />
               </span>
               <figcaption>{String(i + 1).padStart(2, '0')}</figcaption>
             </figure>

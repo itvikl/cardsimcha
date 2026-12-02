@@ -6,6 +6,7 @@ import { useMe } from '@/components/Auth';
 import { PlaceChips, PlacePicker, sameIds, useTreeData } from '@/components/PlacePicker';
 import { TreeCrumbs, TreeHeading, TreeKids, TreeTile, TreeTiles, TreeTop, UNFILED, useTreeIndex, useTreeSpot } from '@/components/TreeBrowse';
 import type { TreeNode } from '@/lib/data/tree';
+import { STAGE_FOLDER } from '@/lib/stage';
 
 const howMany = (n: number) => (n === 1 ? 'תמונה אחת' : `${n} תמונות`);
 
@@ -97,6 +98,27 @@ function CategoriesManager() {
   const shownImages = byTree ? treeImages : catImages;
   const allShownChosen = shownImages.length > 0 && shownImages.every((i) => chosen.has(i.id));
   const urlOf = (i: ImageAsset) => `/api/uploads/${i.file}`;
+
+  /** the folder of surfaces round the card in the customer's editor: made the first time, opened every time */
+  async function openStageFolder() {
+    setError('');
+    try {
+      let cat = categories.find((c) => c.name === STAGE_FOLDER);
+      if (!cat) {
+        cat = await api<Category>('/api/categories', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: STAGE_FOLDER, description: 'רקעים שהלקוח בוחר מאחורי הכרטיס בחלון העריכה' }),
+        });
+        await load();
+      }
+      setMode('folders');
+      if (at) go(null);
+      setSelectedId(cat.id);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
 
   async function addCategory(e: React.FormEvent) {
     e.preventDefault();
@@ -268,6 +290,13 @@ function CategoriesManager() {
       <p className="sub">התמונות שמכניסים לעיצובים. תמונה ששויכה למקום בעץ מוצעת כרקע בעיצובים של אותו מקום.</p>
 
       {error && <p className="error" role="alert">{error}</p>}
+
+      <p className="sub" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button type="button" className="btn small" onClick={openStageFolder} disabled={!loaded}>
+          {categories.some((c) => c.name === STAGE_FOLDER) ? 'רקעים לחלון העריכה של הלקוח' : 'הוספת רקעים לחלון העריכה של הלקוח'}
+        </button>
+        <span>תמונות בתיקייה הזו מוצעות ללקוח מאחורי הכרטיס. אפשר לשייך אותן לקטגוריות בעץ, ובלי שיוך הן מוצעות בכל הכרטיסים.</span>
+      </p>
 
       <div className="view-switch" role="group" aria-label="תצוגה">
         <button

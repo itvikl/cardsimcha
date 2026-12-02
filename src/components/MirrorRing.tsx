@@ -11,7 +11,6 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import s from './festive.module.css';
-import { easeInOut, infinityPath, landing, mix, walk, type Path } from '@/lib/reel';
 
 /** one card on the ring: its picture (cover-fitted) and the name on its label */
 export type RingItem = { id: string; name: string; image: string | null };
@@ -30,7 +29,7 @@ type Props = {
   onFront?: (item: RingItem) => void;
   /** seconds to wait before the first deal, so a page can bring other things in first */
   dealDelay?: number;
-  /** the same ring with less movement (CALM): a slower drift that waits longer, cards that sway less on the ∞, a gentler lean */
+  /** the same ring with less movement (CALM): a slower drift that waits longer, a gentler lean */
   calm?: boolean;
 };
 
@@ -54,16 +53,17 @@ const SHINE_DEG = 2;
 const CARD_ANIM_S = 0.6;
 const STAGGER_S = 0.06;
 /**
- * The deal: the cards come in one after another from the right, each goes once round a lying ∞ (TRAVEL_S, the next
- * one GAP_S behind it) and then lands in its place on the ring (LAND_S), the first at the front.
+ * The deal: the cards drop in from above, one after another (GAP_S apart), the front one first and then outwards,
+ * each falling in FALL_S straight onto its place on the ring, where it bounces once and holds.
  */
-const TRAVEL_S = 2.6;
-const GAP_S = 0.1;
-const LAND_S = 1;
-/** calm: the drift's speed (deg/s) and its wait after a touch (s), the ∞'s turn and roll, and the lean and glare as shares */
-const CALM = { drift: 2.5, resume: 6, face: 0.2, roll: 0.05, lean: 0.5, glare: 0.5 };
-/** on the ∞ a card turns this far (rad) toward the way it's going */
-const FACE_TURN = 0.45;
+const FALL_S = 0.85;
+const GAP_S = 0.2;
+/** the share of a card's time spent falling; the rest is the small bounce when it meets the ring */
+const FALL_SHARE = 0.7;
+/** the bounce's height, as a share of the fall */
+const BOUNCE = 0.05;
+/** calm: the drift's speed (deg/s) and its wait after a touch (s), and the lean and glare as shares */
+const CALM = { drift: 2.5, resume: 6, lean: 0.5, glare: 0.5 };
 /** the ring is seen from a little above */
 const TILT_DEG = -7;
 /** where the cards' tops sit in the stage (.scene's top in festive.module.css) */
@@ -86,13 +86,11 @@ const sameIds = (a: RingItem[], b: RingItem[]) => a.length === b.length && a.eve
 /**
  * "Mirror hall" carousel: the cards stand on a 3D ring over the site backdrop, the ones behind fading into it.
  * It turns slowly all the time; each card catches a foil sheen as it passes the front, and the front one leans toward the mouse.
- * On arrival the cards come in one by one round a lying ∞ and land on the ring; they turn over when the category changes.
+ * On arrival the cards drop in from above one by one and land on the ring; they turn over when the category changes.
  * Drag (mouse or touch) with momentum, it settles on the nearest card; arrows and keys step it.
  * Everything per-frame is written to the DOM directly; React only re-renders when the front card or the set changes.
  */
 export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront, dealDelay = 0, calm = false }: Props) {
-  const face = calm ? CALM.face : FACE_TURN;
-  const roll = calm ? CALM.roll : 0.12;
   const lean = calm ? CALM.lean : 1;
   // the set on the ring lags behind `items` while the old cards turn over
   const [shown, setShown] = useState({ key: spinKey, items });
@@ -105,7 +103,6 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront, 
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [front, setFront] = useState(0);
   const [size, setSize] = useState(CARD_WIDE);
-  const [box, setBox] = useState({ w: 0, h: 0 });
   const m = useRef({
     rot: 0,
     vel: 0,
@@ -139,29 +136,12 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront, 
   const radius = n ? (size.w / 2 + 16) / Math.tan(Math.PI / n) : 0;
   const snap = useCallback((r: number) => Math.round(r / step) * step, [step]);
 
-  /**
-   * The way in: a lying ∞ in the middle of the stage, kept inside it so it never runs over the title, with the cards on
-   * it small enough to keep its shape. In the coordinates of a card's centre at rest, before the ring places it.
-   */
-  const entry = useMemo<{ path: Path; scale: number } | null>(() => {
-    if (!box.w || !box.h) return null;
-    const scale = Math.min(0.45, (box.w * 0.18) / size.h);
-    const room = box.h / 2 - (size.h * scale) / 2 - 8;
-    const centre = { x: 0, y: box.h / 2 - (SCENE_TOP + size.h / 2) };
-    // the stage is low, so the ∞ is drawn out sideways and its loops kept to the room above and below the middle
-    const across = Math.min(box.w * 0.4, box.w / 2 - (size.w * scale) / 2);
-    const height = Math.min(room / 0.354, across * 1.35);
-    const path = infinityPath(across, Math.min(across * 0.45, 200), centre, box.w / 2 + size.w * scale, Math.min(across * 0.6, room), height);
-    return { path, scale };
-  }, [box, size]);
-
   // card size follows the stage width
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
     const ro = new ResizeObserver(([e]) => {
       setSize(e.contentRect.width < 640 ? CARD_NARROW : CARD_WIDE);
-      setBox({ w: e.contentRect.width, h: e.contentRect.height });
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -175,73 +155,55 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront, 
     const t = anim && anim.start ? now - anim.start : 0;
     const best = (((Math.round(-st.rot / step) % n) + n) % n);
     if (sceneRef.current) sceneRef.current.style.transform = `translateZ(${-radius}px) rotateX(${TILT_DEG}deg) rotateY(${st.rot}deg)`;
-    // undoes the scene's transform around a card's centre, so a card on the ∞ can be placed in the stage itself
-    const unscene =
-      `translate3d(0, ${-size.h / 2}px, 0) rotateY(${-st.rot}deg) rotateX(${-TILT_DEG}deg) ` +
-      `translateZ(${radius}px) translate3d(0, ${size.h / 2}px, 0)`;
-    const tilt = (TILT_DEG * Math.PI) / 180;
     cardRefs.current.forEach((el, i) => {
       if (!el) return;
       const a = norm(i * step + st.rot);
-      if (anim?.kind === 'deal' && entry) {
+      if (anim?.kind === 'deal') {
         el.dataset.front = 'false';
-        const own = t - i * GAP_S;
+        // the front card drops first, then its neighbours, one on each side in turn
+        const r = Math.round(Math.abs(a) / step);
+        const seq = r === 0 ? 0 : 2 * r - (a > 0 ? 1 : 0);
+        const own = t - seq * GAP_S;
         if (own <= 0) {
           el.style.opacity = '0';
           return;
         }
-        const speed = entry.path.length / TRAVEL_S;
-        if (own < TRAVEL_S) {
-          // on the ∞, facing a little the way it's going
-          const { p, dir } = walk(entry.path, own * speed);
-          el.style.transform =
-            `${unscene} translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, ${p.z.toFixed(1)}px) ` +
-            `rotateY(${(face * dir.x).toFixed(4)}rad) rotate(${(-roll * dir.y * Math.sign(dir.x || 1)).toFixed(4)}rad) scale(${entry.scale})`;
-          el.style.opacity = '1';
-          return;
+        const b = clamp(own / FALL_S, 0, 1);
+        const height = size.h + SCENE_TOP + 40;
+        const f = (1 + Math.cos((a * Math.PI) / 180)) / 2;
+        // up above the ring's place: falling under gravity, then one small bounce as it meets the ring
+        let up: number;
+        if (b < FALL_SHARE) {
+          const u = b / FALL_SHARE;
+          up = height * (1 - u * u);
+        } else {
+          const u = (b - FALL_SHARE) / (1 - FALL_SHARE);
+          up = height * BOUNCE * Math.sin(Math.PI * u) * (1 - u);
         }
-        // off the ∞ at the crossing and onto its place on the ring (where the scene would put it), still moving at first
-        const b = clamp((own - TRAVEL_S) / LAND_S, 0, 1);
-        const e = easeInOut(b);
-        const angle = i * step + st.rot;
-        const f = (1 + Math.cos((norm(angle) * Math.PI) / 180)) / 2;
-        const ar = (angle * Math.PI) / 180;
-        const y = size.h / 2 - 20 * f ** 8;
-        const z = radius * Math.cos(ar);
-        const place = { x: radius * Math.sin(ar), y: y * Math.cos(tilt) - z * Math.sin(tilt) - size.h / 2, z: y * Math.sin(tilt) + z * Math.cos(tilt) - radius };
-        const end = walk(entry.path, entry.path.length);
-        const p = landing(end.p, end.dir, speed * LAND_S * 0.5, place, b);
+        // a slight sway on the way down, straightened by the time it lands
+        const sway = (1 - clamp(b / FALL_SHARE, 0, 1)) * (i % 2 ? 5 : -5);
         el.style.transform =
-          `${unscene} translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, ${p.z.toFixed(1)}px) ` +
-          `rotateX(${(TILT_DEG * e).toFixed(2)}deg) rotateY(${mix((face * end.dir.x * 180) / Math.PI, angle, e).toFixed(2)}deg) ` +
-          `scale(${mix(entry.scale, 1, e).toFixed(3)})`;
-        el.style.opacity = mix(1, 0.18 + 0.82 * f ** 1.6, e).toFixed(2);
+          `rotateY(${i * step}deg) translateZ(${radius}px) translateY(${(-20 * f ** 8 - up).toFixed(1)}px) rotate(${sway.toFixed(2)}deg)`;
+        el.style.opacity = ((0.18 + 0.82 * f ** 1.6) * clamp(own / 0.12, 0, 1)).toFixed(2);
         if (st.dof && st.blur[i] !== 0) {
           st.blur[i] = 0;
           el.style.filter = '';
         }
         return;
       }
-      // the deal and the turn-over spread outwards from the front card
+      // the turn-over spreads outwards from the front card
       const p = anim ? easeOut(clamp((t - Math.round(Math.abs(a) / step) * STAGGER_S) / CARD_ANIM_S, 0, 1)) : 1;
-      let angle = i * step;
-      let lift = 0;
+      const angle = i * step;
       let flip = 0;
-      let show = 1;
-      if (anim?.kind === 'deal') {
-        // every card starts stacked at the front, below, and fans out to its place
-        angle -= a * (1 - p);
-        lift = 90 * (1 - p);
-        show = p;
-      } else if (anim?.kind === 'out') flip = 90 * p;
+      if (anim?.kind === 'out') flip = 90 * p;
       else if (anim?.kind === 'in') flip = -90 * (1 - p);
       const f = (1 + Math.cos((norm(angle + st.rot) * Math.PI) / 180)) / 2;
       const isFront = i === best && !anim;
-      let tf = `rotateY(${angle}deg) translateZ(${radius}px) translateY(${(-20 * f ** 8 + lift).toFixed(1)}px)`;
+      let tf = `rotateY(${angle}deg) translateZ(${radius}px) translateY(${(-20 * f ** 8).toFixed(1)}px)`;
       if (flip) tf += ` rotateY(${flip.toFixed(1)}deg)`;
       if (isFront && (st.tilt.x || st.tilt.y)) tf += ` rotateX(${(-st.tilt.y * 8 * lean).toFixed(2)}deg) rotateY(${(st.tilt.x * 10 * lean).toFixed(2)}deg)`;
       el.style.transform = tf;
-      el.style.opacity = ((0.18 + 0.82 * f ** 1.6) * show).toFixed(2);
+      el.style.opacity = (0.18 + 0.82 * f ** 1.6).toFixed(2);
       el.dataset.front = String(isFront);
       // one sweep of foil light across each card as it passes the front
       if (isFront && Math.abs(a) < SHINE_DEG && st.shone !== i && !st.reduced) {
@@ -270,7 +232,7 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront, 
       st.front = best;
       setFront(best);
     }
-  }, [n, radius, step, size, entry, face, roll, lean]);
+  }, [n, radius, step, size, lean]);
 
   const kick = useCallback(() => {
     const st = m.current;
@@ -288,7 +250,7 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront, 
     if (st.anim) {
       if (!st.anim.start) st.anim.start = now;
       turning = true;
-      const length = st.anim.kind === 'deal' && entry ? (n - 1) * GAP_S + TRAVEL_S + LAND_S : Math.ceil(n / 2) * STAGGER_S + CARD_ANIM_S;
+      const length = st.anim.kind === 'deal' ? n * GAP_S + FALL_S : Math.ceil(n / 2) * STAGGER_S + CARD_ANIM_S;
       if (now - st.anim.start >= length) {
         const done = st.anim.kind;
         st.anim = null;
@@ -332,7 +294,7 @@ export function MirrorRing({ items, label, spinKey, onOpen, openLabel, onFront, 
     }
     paint();
     if ((turning || easing) && st.visible) st.raf = requestAnimationFrame(() => tickRef.current());
-  }, [n, paint, snap, entry, calm]);
+  }, [n, paint, snap, calm]);
 
   useLayoutEffect(() => {
     tickRef.current = tick;

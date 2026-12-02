@@ -40,6 +40,22 @@ const CAT_ICON: Record<string, string> = {
   'ביטוח': '🛡️', 'קוסמטיקה ויופי': '💅', 'כללי': '🌟',
 };
 
+
+/** the one design shown in four looks on the home page: the picture's own hue turned, a first look at what a customer can change */
+const STYLE_LOOKS = [
+  { label: 'כמו שהוא', filter: 'none' },
+  { label: 'בגוון ורדרד', filter: 'hue-rotate(-35deg) saturate(1.05)' },
+  { label: 'בגוון ירקרק', filter: 'hue-rotate(70deg) saturate(0.95)' },
+  { label: 'בגוון כחלחל', filter: 'hue-rotate(150deg) saturate(0.9)' },
+];
+
+/** what the home page promises, in a few words each */
+const PROMISES = [
+  { title: 'בלי הרשמה', text: 'מתחילים לערוך מיד, בלי לפתוח חשבון.' },
+  { title: 'בלי גרפיקאי', text: 'העיצוב מוכן. אתם משנים רק את הטקסט.' },
+  { title: 'מוכן בדקות', text: 'מורידים ושולחים לאורחים עוד היום.' },
+];
+
 const COPY = {
   private: {
     title: 'עיצוב לכל שמחה',
@@ -209,25 +225,42 @@ export function Landing({
         )}
       </section>
 
-      {/* ── real designs and how it works (private door) ── */}
+      {/* ── one design, in the visitor's own style (private door) ── */}
       {showcase.length > 0 && (
-        <section id="cats" className={`${s.wrap} ${s.catSection}`}>
-          <h2 className={s.sectionTitle}>עיצובים שאפשר להתחיל מהם עכשיו</h2>
-          <div className={s.cardStrip}>
-            {showcase.map((t) => (
-              // each design under the name its kind has in the shortcuts at the top
-              <div key={t.id} className={s.cardTileWrap}>
-                <span className={s.cardTileKind}>{quickName(t.topic || GENERAL_TOPIC)}</span>
-                <Link href={`/t/${t.id}`} className={s.cardTile}>
-                  <img src={t.thumbnail!} alt={shownName(t.name)} className={s.cardTileImg} loading="lazy" decoding="async" />
-                  <div className={s.cardTileMeta}>
-                    <span className={s.cardTileName}>{shownName(t.name)}</span>
-                  </div>
+        <>
+          <section id="cats" className={`${s.wrap} ${s.catSection}`}>
+            <h2 className={s.sectionTitle}>אותו עיצוב, הסגנון שלכם</h2>
+            <p className={s.styleLead}>בוחרים עיצוב שאוהבים, ומחליפים צבעים, גופנים ורקע עד שהוא שלכם.</p>
+            <div className={s.styleRow}>
+              {STYLE_LOOKS.map((look) => (
+                <Link key={look.label} href={`/t/${showcase[0].id}`} className={s.styleTile}>
+                  <span className={s.styleFace}>
+                    <img src={showcase[0].thumbnail!} alt="" style={{ filter: look.filter }} loading="lazy" decoding="async" />
+                  </span>
+                  <span className={s.styleCap}>{look.label}</span>
                 </Link>
-              </div>
-            ))}
-          </div>
-        </section>
+              ))}
+            </div>
+            <div className={s.styleCta}>
+              <Link className={`${s.btn} ${s.dark}`} href={`/t/${showcase[0].id}`}>
+                לעריכת העיצוב הזה ←
+              </Link>
+              <Link className={s.back} href={groupHref('invitations')}>
+                לכל ההזמנות
+              </Link>
+            </div>
+          </section>
+          <section className={s.promises} aria-label="מה מקבלים">
+            <div className={`${s.wrap} ${s.promisesRow}`}>
+              {PROMISES.map((p) => (
+                <div key={p.title} className={s.promise}>
+                  <strong>{p.title}</strong>
+                  <span>{p.text}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </>
       )}
       {audience === 'private' && <HolidayMagic delay={entrance?.holidayDelay} />}
       {audience === 'private' && <HowItWorks images={showcase.map((t) => t.thumbnail!)} />}

@@ -13,6 +13,8 @@ export type ImageAsset = {
   width: number;
   height: number;
   createdAt: string;
+  /** the admin picked it for the wall behind the home page's ring */
+  homeWall?: boolean;
 };
 
 // ---- card format v2 (docs/design/v2-foundation.md §4) ----------------------------------

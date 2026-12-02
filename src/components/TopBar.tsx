@@ -29,6 +29,7 @@ export function TopBar() {
         { href: '/', label: 'תבניות' },
         { href: '/fonts', label: 'פונטים' },
         { href: '/carousel', label: 'קרוסלה' },
+        { href: '/home-wall', label: 'קיר הבית' },
       ]
     : [{ href: '/', label: 'הכרטיסים שלי' }];
 

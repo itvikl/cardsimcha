@@ -1,5 +1,6 @@
 import type { Audience } from '../categories';
-import type { AssetDoc } from './library';
+import type { AssetDoc, CollectionDoc } from './library';
+import { STAGE_FOLDER, type StageBackground } from '../stage';
 import type { TemplateDoc } from './projects';
 import { newId } from './ids';
 import { C, db, now, type Reader, type Tx } from './store';
@@ -291,6 +292,37 @@ export async function assetPlaces(): Promise<Record<string, string[]>> {
   return out;
 }
 
+/** the folder of surfaces round the card in the customer's editor, and its pictures */
+async function stageFolder(): Promise<{ id: string; assets: Pick<AssetDoc, 'id' | 'name' | 'fileKey' | 'places' | 'createdAt'>[] } | null> {
+  const [folder] = await db.find<CollectionDoc>(C.collections, ['workspaceId', '==', null], ['name', '==', STAGE_FOLDER]);
+  if (!folder) return null;
+  const assets = await db.pick<Pick<AssetDoc, 'id' | 'name' | 'fileKey' | 'places' | 'createdAt'>>(
+    C.assets,
+    ['name', 'fileKey', 'places', 'createdAt'],
+    ['collectionId', '==', folder.id],
+  );
+  return { id: folder.id, assets };
+}
+
+/** the pictures of the STAGE_FOLDER folder: they surround the card in the editor, and are never offered as the card's own background */
+async function stageAssetIds(): Promise<Set<string>> {
+  return new Set((await stageFolder())?.assets.map((a) => a.id) ?? []);
+}
+
+/** the nodes a template is filed on and every node above them, the template's own places first */
+async function placesUp(templateId: string): Promise<{ order: string[]; names: Map<string, string> }> {
+  const t = await db.pick<Pick<TemplateDoc, 'id' | 'places'>>(C.templates, ['places'], ['id', '==', templateId]);
+  const topics = new Map((await allTopics()).map((x) => [x.id, x]));
+  const order: string[] = [];
+  for (const place of t[0]?.places ?? []) {
+    for (let id = place, guard = 0; id && !order.includes(id) && guard < 10; guard++) {
+      order.push(id);
+      id = topics.get(id)?.parentId ?? '';
+    }
+  }
+  return { order, names: new Map(order.map((id) => [id, topics.get(id)?.name ?? ''])) };
+}
+
 /**
  * The backgrounds a template's customers are offered: images filed on any of its places or on
  * a node above one (a background on "הולדת בן" serves "ברית"). Empty when it has no place.
@@ -308,7 +340,35 @@ export async function backgroundsFor(templateId: string): Promise<string[]> {
     }
   }
   const rows = await db.pick<Pick<AssetDoc, 'id'>>(C.assets, ['id'], ['places', 'array-contains-any', [...up]]);
-  return [...new Set(rows.map((r) => r.id))];
+  const stage = await stageAssetIds();
+  return [...new Set(rows.map((r) => r.id))].filter((id) => !stage.has(id));
+}
+
+/**
+ * The surfaces round the card the admin added for this template's customers: the pictures of the STAGE_FOLDER folder that are
+ * filed on one of its places or above, and those filed nowhere (they go with every card).
+ */
+export async function stageBackgroundsFor(templateId: string | null): Promise<StageBackground[]> {
+  const folder = await stageFolder();
+  if (!folder?.assets.length) return [];
+  const up = new Set(templateId ? (await placesUp(templateId)).order : []);
+  return folder.assets
+    .filter((a) => !a.places?.length || a.places.some((p) => up.has(p)))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((a) => ({ id: a.id, name: a.name, file: a.fileKey.slice(a.fileKey.lastIndexOf('/') + 1) }));
+}
+
+/** the same backgrounds as `backgroundsFor`, in groups by the node each is filed on: the card's own place first, then up to the category */
+export type BackgroundGroup = { id: string; name: string; assets: string[] };
+
+export async function backgroundGroupsFor(templateId: string): Promise<BackgroundGroup[]> {
+  const { order, names } = await placesUp(templateId);
+  if (!order.length) return [];
+  const stage = await stageAssetIds();
+  const rows = (await db.pick<Pick<AssetDoc, 'id' | 'places'>>(C.assets, ['places'], ['places', 'array-contains-any', order])).filter((r) => !stage.has(r.id));
+  return order
+    .map((id) => ({ id, name: names.get(id) ?? '', assets: rows.filter((r) => r.places.includes(id)).map((r) => r.id) }))
+    .filter((g) => g.assets.length > 0 && g.name);
 }
 
 // ---- product labels ("what it is") ---------------------------------------------------

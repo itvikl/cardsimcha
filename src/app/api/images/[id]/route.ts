@@ -1,6 +1,6 @@
 import { requireAdmin } from '@/lib/auth';
 import { NextResponse } from 'next/server';
-import { deleteImage, renameImage } from '@/lib/data/library';
+import { deleteImage, renameImage, setHomeWall } from '@/lib/data/library';
 import { files } from '@/lib/files';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -10,6 +10,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (auth instanceof Response) return auth;
   const { id } = await params;
   const body = await req.json().catch(() => null);
+  if (typeof body?.homeWall === 'boolean') {
+    const img = await setHomeWall(id, body.homeWall);
+    return img ? NextResponse.json(img) : NextResponse.json({ error: 'לא נמצא' }, { status: 404 });
+  }
   const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 100) : '';
   if (!name) return NextResponse.json({ error: 'שם חובה' }, { status: 400 });
   const img = await renameImage(id, name);

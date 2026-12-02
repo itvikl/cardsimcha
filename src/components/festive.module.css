@@ -457,6 +457,28 @@ a.quickMenuLink:hover { background: rgba(201, 168, 115, 0.2); color: var(--gold-
 .design[data-soon='true'] { cursor: default; opacity: 0.6; pointer-events: none; }
 .soonLine { margin: 0 auto; max-width: 640px; text-align: center; color: var(--muted); text-wrap: balance; }
 .soonLine strong { color: var(--text-2); }
+
+/* one design in four looks, under the ring */
+.styleLead { margin: var(--sp-1) auto var(--sp-4); max-width: 560px; text-align: center; font-size: 18px; line-height: 1.6; color: var(--text-2); text-wrap: balance; }
+.styleRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(14px, 2.4vw, 32px); max-width: 980px; margin: 0 auto; }
+.styleTile { display: flex; flex-direction: column; gap: 12px; text-decoration: none; color: inherit; }
+.styleFace {
+  display: block; border-radius: var(--r-sm); overflow: hidden; background: #f8f3ea;
+  box-shadow: 0 2px 0 rgba(176, 146, 98, 0.55), var(--sh-2); transition: translate 0.4s var(--ease), box-shadow 0.4s var(--ease);
+}
+.styleFace img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: contain; transition: filter 0.4s; }
+.styleTile:hover .styleFace, .styleTile:focus-visible .styleFace { translate: 0 -6px; box-shadow: 0 2px 0 rgba(176, 146, 98, 0.55), var(--sh-3); }
+.styleCap { text-align: center; font-family: var(--serif); font-size: 17px; font-weight: 700; color: var(--text-2); }
+.styleCta { display: flex; gap: 12px; justify-content: center; align-items: center; flex-wrap: wrap; margin-top: var(--sp-4); }
+@media (max-width: 720px) { .styleRow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* three promises in large type, across the page */
+.promises { margin-top: var(--sp-4); padding-block: var(--sp-5); border-block: 1px solid var(--line); }
+.promisesRow { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-5); justify-content: space-between; }
+.promise { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 6px; text-align: center; }
+.promise strong { font-family: var(--serif); font-size: clamp(30px, 4vw, 52px); font-weight: 700; line-height: 1.05; color: var(--gold-text); }
+.promise span { font-size: 17px; line-height: 1.5; color: var(--text-2); }
+
 /* the printed card, like the ring's: paper edge, gilded rim, a sheen on hover */
 .designFace {
   position: relative; width: 100%; border-radius: var(--r-sm); overflow: hidden;
