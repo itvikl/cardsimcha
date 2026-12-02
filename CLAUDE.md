@@ -2,7 +2,7 @@
 
 # Project plan and current state (read before changing anything)
 
-Last updated 2026-12-02. If something you find in the repo contradicts this section, this section wins. Ask Zvi (zvimoe) or Vitol (itvikl) before you go against it.
+Last updated 2026-12-02 (evening). If something you find in the repo contradicts this section, this section wins. Ask Zvi (zvimoe) or Vitol (itvikl) before you go against it.
 
 ## Data: Firebase only. No Postgres, no AWS
 
@@ -26,27 +26,57 @@ Last updated 2026-12-02. If something you find in the repo contradicts this sect
 |---|---|
 | `staging` | **The working line.** All new work goes here (or on a short branch off it). It is Vitol's `editor-port` plus the move to Firestore. |
 | `main` | The live site on the old Firebase format. `staging` replaces it later. |
+| `dev` | Where changes are tried first, on a local copy of the live data (see Working rules). Merged into `staging` once checked. |
+| `editor-port-firebase` | Zvi's local editor-port commits from 2026-11-16 that never reached GitHub: per-element customer features (`Locks.extra`, a9b56ab) and direct uploads through a Cloud Function (8e97b5c). **Not in `staging`.** Port a9b56ab when the customer editor is rebuilt (step 4). |
 | `editor-port` | **Retired.** Last commit 2f4bdaa (2026-11-19) is already inside `staging`. Its code is still on Postgres/Prisma and **does not match the `v2_` data any more**: running it against Firestore breaks the data. Don't build on it. Move unpushed work from it onto `staging` and port data access to `src/lib/data/`. |
 | `feature/business-ads`, `new-design`, `new-design-hebrew`, `design/festive-table`, `feature/editor-ai-agent` | Reference only. Port pieces onto `staging`. Don't merge them whole. |
 
 Backup of the old `editor-port`-format `v2_` data (2026-11-23): on Zvi's PC under `cardsimcha-backups/v2-2026-11-23/`.
 
-## What we are building now: templates from library parts
+## What we are building now (decided 2026-12-02)
 
-Templates are imported from **InDesign HTML5 exports** (`src/lib/indesignImport.ts`, `npm run import:indesign`). They are not read from a picture. Each template is a combination of parts from a library:
+### The product
 
-- **רקעים** (backgrounds), **נוסחים** (wordings / text formations), **מדבקות** (stickers). There is no "logo" kind: an imported logo is a sticker. A business's own logo is private and will live in the business area later.
-- Each part is filed on one or more nodes of the occasion tree (`seed:tree`). A part shows on its node and on every node under it. Picking a category is mandatory when uploading an export, and it applies to every part that upload creates.
-- A part belongs to one page **shape** (proportions). Customers swap parts only within the same shape (a larger size of the same shape is fine). Only the admin can allow an item on another shape.
-- Each background has a **text area**, taken from where the texts sat in the export. A swapped-in wording goes there. An import saves one clean background. For each picture or line it finds, the admin picks: sticker, part of the background, part of the wording, or don't keep.
-- Wordings are built from parts (header, body, footer). A customer can swap one part, or swap the whole wording in one click. Filled-in details stay, matched by field name.
-- The ~160 older templates from `main` are **not** moved onto this model. The new site uses only imported templates.
+- **Customer site (לשמחה), three sections:** **איחולים / ברכות ואיחולים** (nice lines and blessings), **הזמנות** (invitations), **מיתוג אירועים** (party plans: a set for one event, such as placemat, sign, round sticker, thank-you card). The redesign mockup also shows a fourth, קהילה ובית כנסת: still open. The sections come from the **occasion tree** only. The old hard-coded topic list (`CATEGORIES` / `PRIVATE_GROUPS` in `src/lib/categories.ts`, "נושאים ישנים") goes away.
+- **Business door (לעסק): a showcase only, parked for now.** It shows what a business can do (manage all its creatives, its logo and so on), with **no editing**. Editing comes after sign-in, with a free trial (for example 7 days). Not built yet.
+- **Only imported templates are published.** The ~160 older templates from `main` are unpublished. They are not moved onto the new model.
 
-Build order: library model (kinds + categories + shape) → import splits into parts → admin library page (one tab per kind) → customer swap panels (text colour set automatically by role) → wording swap.
+### Templates come only from WinRAR/ZIP InDesign exports
+
+- A **whole template** is made **only** by uploading an InDesign HTML export (.rar/.zip): `src/lib/indesignImport.ts`, `src/lib/indesignSave.ts`, `POST /api/templates/import`, `npm run import:indesign`. No blank "new template" and no picture-based import.
+- Backgrounds and stickers may also be uploaded one by one into the library.
+- One upload becomes **library parts**:
+  - **רקע** (background): ONE clean picture, with nothing of the text, logo or decorations baked in. It carries a **text area**, taken from where the texts sat.
+  - **נוסח** (wording): all the texts saved as **one text group**, with fonts, sizes and positions, parts marked (header / body / footer), and personal details (name, date, place) marked as fields. It is shown in the library on a blank page.
+  - **מדבקות** (stickers): transparent PNGs. The admin chooses for each picture: sticker, part of the background, or drop. Slivers and lines are dropped automatically. An imported logo is a plain sticker.
+- Every part is filed on tree nodes (required at upload, applied to all parts) and on a page **shape**. A node shows its own items and those filed above it. Customers swap only within the same shape. Only the admin can allow an item on another shape.
+- Re-uploading the same export updates its parts and doesn't duplicate them.
+
+### The customer editor
+
+- **Background swap** on a finished template: the background replaces everything behind the wording, the wording moves into the new background's text area, and the text colour adjusts to the new background.
+- **Wording swap:** the whole wording in one click, or one part only. Filled-in details stay, matched by field name.
+- **Stickers:** add from the library (filed on the template's nodes), move, resize, remove.
+
+### Build order
+
+0. **Cleanup** (on `dev` first): unpublish the old templates; hide `/album`, `/reel`, `/carousel`, `/wall`, `/wall/business`, `/business/calendar`, `/home-wall` and the campaign tool; remove the "תבנית חדשה" blank-template button and the old topics; fix the freezes (below); drop the "בלי הרשמה" promise (sign-in is required).
+1. **Import rework:** clean background + text area, the texts saved as one נוסח, a pick for each picture, category and shape required, no duplicates.
+2. **Library model + admin library page:** three tabs (רקעים, נוסחים, מדבקות), filed on the tree and on a shape. The current 16 picture folders are folded into these.
+3. **Template = background + נוסח + stickers**, with the נוסח sitting in the background's text area.
+4. **Customer editor:** background / נוסח / sticker panels, with text colour matched to the background. Port `Locks.extra` from `editor-port-firebase`.
+5. **Customer site:** the three sections from the tree, imported templates only.
+6. **Business showcase + sign-in trial** (later).
+
+### Known problems (2026-12-02)
+
+- **Resolution:** the HTML export's pictures come out at screen size (794x1123 px for A4; print needs about 2480x3508). Zvi is asking the designer for higher-resolution exports. Don't build around the low-res pictures.
+- **Freezes:** the admin's "לא משויכות לעץ" group (templates page, `#unfiled`) and `/home-wall` freeze the browser.
+- **Duplicates:** בת עין pages 1 and 2 were imported twice on the live data. Pages 1 and 2 also have no thumbnail.
 
 ## Working rules
 
 - Run `npm run typecheck`, `npm run test:canvas` and `npm run test:data` before you push.
-- To develop without credentials, put `DATA_DRIVER=local`, `FILES_DRIVER=local` and `AUTH_DISABLED=true` in `.env.local`.
+- **Try changes on dev first, not on the live data.** `npm run copy:dev` (on branch `dev`) copies the live `v2_` data into `data/store.json` and the files into `data/files/`, reading only. Then run with `DATA_DRIVER=local FILES_DRIVER=local AUTH_DISABLED=true`. Data changes such as publishing are made on the copy, checked, and only then repeated on the live data, after agreeing it with Zvi.
 - Scripts that write to Firestore (`migrate:v2`, `seed:tree`, `import:indesign`) write to the shared `v2_` data that the deployed site uses. Run with `--dry` first where the script supports it, and tell the other developer.
 - Don't commit `tsconfig.tsbuildinfo` changes, `.rar` archives, WhatsApp images, `functions/lib`, `functions/node_modules` or `infra/` leftovers.
