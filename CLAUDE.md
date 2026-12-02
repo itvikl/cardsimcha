@@ -58,6 +58,20 @@ Backup of the old `editor-port`-format `v2_` data (2026-11-23): on Zvi's PC unde
 - **Wording swap:** the whole wording in one click, or one part only. Filled-in details stay, matched by field name.
 - **Stickers:** add from the library (filed on the template's nodes), move, resize, remove.
 
+### What the designer must send (the import can only separate what InDesign keeps separate)
+
+- **The background art as its own placed picture**, with no text, logo or product baked into it. Whatever is inside the placed page picture stays in the background. Today's exports flatten the title, logo and product into one PNG (`Untitled-1.png`, `בת_עין_פז.png`).
+- **All text live** (not outlined, not in Photoshop), with its fonts in the export's `font/` folder.
+- **Each sticker, logo or ornament as a separate placed PNG** with transparency.
+- **Higher-resolution pictures**, about 300 ppi for print. Today's are 794x1123 px for A4.
+
+### Done so far (on `dev`, 2026-12-02)
+
+- The import saves the background alone (`InDesignExport.background()`). Divider lines, short bars and quote marks go on one see-through decoration layer (`decorLayer()`, role `decor`, folder "עיטורי נוסח"), fixed above the background.
+- Every part is filed on the chosen tree places, with `role` (background / sticker / decor) and `aspect` (page shape) on the asset. The background also keeps its `textArea` in its metadata. A category is required to import. Logos are plain stickers.
+- The template's background is swappable by the customer (`swap_collection_id: 'tree'`). The picker (`backgroundsFor` / `backgroundGroupsFor`) offers only backgrounds of the same shape filed on the template's places.
+- Tried with both exports on the dev copy: the swap keeps the texts, decoration and stickers. **Next:** move the texts into the new background's text area and adjust their colour; save the texts as a נוסח.
+
 ### Build order
 
 0. **Cleanup** (on `dev` first): unpublish the old templates; hide `/album`, `/reel`, `/carousel`, `/wall`, `/wall/business`, `/business/calendar`, `/home-wall` and the campaign tool; remove the "תבנית חדשה" blank-template button and the old topics; fix the freezes (below); drop the "בלי הרשמה" promise (sign-in is required).

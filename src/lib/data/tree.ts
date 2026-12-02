@@ -1,5 +1,5 @@
 import type { Audience } from '../categories';
-import type { AssetDoc, CollectionDoc } from './library';
+import { aspectOf, isBackground, sameShape, type AssetDoc, type CollectionDoc } from './library';
 import { STAGE_FOLDER, type StageBackground } from '../stage';
 import type { TemplateDoc } from './projects';
 import { newId } from './ids';
@@ -309,6 +309,29 @@ async function stageAssetIds(): Promise<Set<string>> {
   return new Set((await stageFolder())?.assets.map((a) => a.id) ?? []);
 }
 
+type BgRow = Pick<AssetDoc, 'id' | 'places' | 'role' | 'aspect'>;
+const BG_FIELDS = ['places', 'role', 'aspect'];
+
+/** a template's page proportions, or undefined when it is missing */
+async function templateAspect(templateId: string): Promise<number | undefined> {
+  const [t] = await db.pick<Pick<TemplateDoc, 'id' | 'canvas'>>(C.templates, ['canvas'], ['id', '==', templateId]);
+  try {
+    const page = t ? (JSON.parse(t.canvas) as { page?: { width_mm: number; height_mm: number } }).page : undefined;
+    return page ? aspectOf(page) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Which filed pictures a template's customers may take as the background: backgrounds only (not an import's stickers or
+ * decoration), of the template's page shape, and not the surfaces round the card in the editor.
+ */
+async function backgroundFilter(templateId: string): Promise<(r: BgRow) => boolean> {
+  const [stage, aspect] = await Promise.all([stageAssetIds(), templateAspect(templateId)]);
+  return (r) => !stage.has(r.id) && isBackground(r) && sameShape(r.aspect, aspect);
+}
+
 /** the nodes a template is filed on and every node above them, the template's own places first */
 async function placesUp(templateId: string): Promise<{ order: string[]; names: Map<string, string> }> {
   const t = await db.pick<Pick<TemplateDoc, 'id' | 'places'>>(C.templates, ['places'], ['id', '==', templateId]);
@@ -339,9 +362,9 @@ export async function backgroundsFor(templateId: string): Promise<string[]> {
       id = topics.get(id)?.parentId ?? '';
     }
   }
-  const rows = await db.pick<Pick<AssetDoc, 'id'>>(C.assets, ['id'], ['places', 'array-contains-any', [...up]]);
-  const stage = await stageAssetIds();
-  return [...new Set(rows.map((r) => r.id))].filter((id) => !stage.has(id));
+  const rows = await db.pick<BgRow>(C.assets, BG_FIELDS, ['places', 'array-contains-any', [...up]]);
+  const offer = await backgroundFilter(templateId);
+  return [...new Set(rows.filter(offer).map((r) => r.id))];
 }
 
 /**
@@ -364,8 +387,8 @@ export type BackgroundGroup = { id: string; name: string; assets: string[] };
 export async function backgroundGroupsFor(templateId: string): Promise<BackgroundGroup[]> {
   const { order, names } = await placesUp(templateId);
   if (!order.length) return [];
-  const stage = await stageAssetIds();
-  const rows = (await db.pick<Pick<AssetDoc, 'id' | 'places'>>(C.assets, ['places'], ['places', 'array-contains-any', order])).filter((r) => !stage.has(r.id));
+  const offer = await backgroundFilter(templateId);
+  const rows = (await db.pick<BgRow>(C.assets, BG_FIELDS, ['places', 'array-contains-any', order])).filter(offer);
   return order
     .map((id) => ({ id, name: names.get(id) ?? '', assets: rows.filter((r) => r.places.includes(id)).map((r) => r.id) }))
     .filter((g) => g.assets.length > 0 && g.name);

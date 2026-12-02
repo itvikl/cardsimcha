@@ -30,9 +30,28 @@ export type AssetDoc = {
   places: string[];
   /** when the admin picked it for the home page's wall (ISO), or null / missing */
   homeWallAt?: string | null;
+  /**
+   * What the picture is in a template (pictures an InDesign import saves): the page's background, a sticker on the card,
+   * or the drawn decoration that goes with the texts (rules, quote marks). Missing: a plain library picture, offered as a
+   * background where it is filed.
+   */
+  role?: AssetRole;
+  /** the page's width over its height, for a background or a part made for one page shape (missing: any shape) */
+  aspect?: number;
   createdAt: string;
   updatedAt: string;
 };
+
+export type AssetRole = 'background' | 'sticker' | 'decor';
+
+/** a page's proportions, as `aspect` keeps them */
+export const aspectOf = (page: { width_mm: number; height_mm: number }) => Math.round((page.width_mm / page.height_mm) * 10000) / 10000;
+
+/** the same page shape: a larger size in the same proportions is the same shape */
+export const sameShape = (a: number | undefined, b: number | undefined) => a === undefined || b === undefined || Math.abs(a - b) / b < 0.015;
+
+/** a part for the page's background: a plain picture, or one an import saved as a background */
+export const isBackground = (a: Pick<AssetDoc, 'role'>) => !a.role || a.role === 'background';
 
 const toCategory = (c: CollectionDoc): Category => ({ id: c.id, name: c.name, description: c.description, createdAt: c.createdAt });
 
@@ -133,6 +152,10 @@ export async function addImage(input: {
   height: number;
   /** kept with the image, for looking into it later (a design import keeps what the model read) */
   metadata?: Record<string, unknown>;
+  /** where it is filed in the occasion tree */
+  places?: string[];
+  role?: AssetRole;
+  aspect?: number;
 }): Promise<ImageAsset | null> {
   return db.tx(async (t) => {
     const cat = await t.get<CollectionDoc>(C.collections, input.categoryId);
@@ -148,7 +171,9 @@ export async function addImage(input: {
       width: input.width,
       height: input.height,
       metadata: JSON.stringify(input.metadata ?? {}),
-      places: [],
+      places: input.places ?? [],
+      ...(input.role && { role: input.role }),
+      ...(input.aspect !== undefined && { aspect: input.aspect }),
       createdAt: at,
       updatedAt: at,
     };
@@ -206,5 +231,29 @@ export async function setHomeWall(id: string, on: boolean): Promise<ImageAsset |
     const homeWallAt = on ? (a.homeWallAt ?? now()) : null;
     t.update(C.assets, id, { homeWallAt, updatedAt: now() });
     return toImage({ ...a, homeWallAt });
+  });
+}
+
+/**
+ * A picture saved before (the same pixels from another page or a re-import) filed again: its places grow by these, and its
+ * role, shape and metadata become these. Null when it is missing.
+ */
+export async function refileImage(
+  id: string,
+  input: { places: string[]; role?: AssetRole; aspect?: number; metadata?: Record<string, unknown> },
+): Promise<ImageAsset | null> {
+  return db.tx(async (t) => {
+    const a = await t.get<AssetDoc>(C.assets, id);
+    if (!a) return null;
+    const places = [...new Set([...(a.places ?? []), ...input.places])];
+    const metadata = input.metadata ? JSON.stringify({ ...JSON.parse(a.metadata || '{}'), ...input.metadata }) : a.metadata;
+    t.update(C.assets, id, {
+      places,
+      metadata,
+      ...(input.role && { role: input.role }),
+      ...(input.aspect !== undefined && { aspect: input.aspect }),
+      updatedAt: now(),
+    });
+    return toImage({ ...a, places });
   });
 }

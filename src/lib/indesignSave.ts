@@ -3,7 +3,7 @@ import { unzipSync } from 'fflate';
 import { createExtractorFromData } from 'node-unrar-js';
 import { addFont, fontFileKey, listFonts } from './data/fonts';
 import { newId, stableId } from './data/ids';
-import { addImage, assetFileKey, createCategory, getImage, listCategories } from './data/library';
+import { addImage, aspectOf, assetFileKey, createCategory, getImage, listCategories, refileImage, type AssetRole } from './data/library';
 import { createTemplate } from './data/projects';
 import { files } from './files';
 import { FONT_MIME, parseFont } from './font-file';
@@ -16,7 +16,7 @@ import { validateDoc } from './canvas';
 const FOLDERS = {
   background: { name: 'רקעים', description: 'רקעים לעיצובים' },
   sticker: { name: 'מדבקות', description: 'מדבקות ועיטורים' },
-  logo: { name: 'לוגואים', description: 'לוגואים מעיצובים שיובאו' },
+  decor: { name: 'עיטורי נוסח', description: 'קווים וסימנים שמצוירים עם הטקסטים, מעל הרקע' },
 } as const;
 
 /** the files of a .zip or .rar, by path */
@@ -52,20 +52,28 @@ async function folderId(f: { name: string; description: string }): Promise<strin
   return found.id;
 }
 
+/** where an import files a picture: its categories in the tree, what it is, the page shape it was made for */
+type Filing = { places: string[]; role: AssetRole; aspect: number; metadata?: Record<string, unknown> };
+
 /**
  * A picture in the library, once: its id comes from its pixels, so the same picture in another page or another import
- * (a re-import of the same file) is the one already there.
+ * (a re-import of the same file) is the one already there, filed again on these places.
  */
 async function savePicture(
   s: Pick<Sticker, 'data' | 'ext' | 'mime' | 'width' | 'height'>,
   folder: string,
   name: string,
+  filing: Filing,
 ): Promise<{ id: string; added: boolean }> {
   const id = stableId(`indesign-picture:${createHash('sha256').update(s.data).digest('hex')}`);
-  if (await getImage(id)) return { id, added: false };
+  const metadata = { importedFrom: 'indesign-html', ...filing.metadata };
+  if (await getImage(id)) {
+    await refileImage(id, { ...filing, metadata });
+    return { id, added: false };
+  }
   const file = `${id}.${s.ext}`;
   await files.put(assetFileKey(file), s.data, s.mime);
-  if (!(await addImage({ id, categoryId: folder, name, file, width: s.width, height: s.height, metadata: { importedFrom: 'indesign-html' } }))) {
+  if (!(await addImage({ id, categoryId: folder, name, file, width: s.width, height: s.height, metadata, places: filing.places, role: filing.role, aspect: filing.aspect }))) {
     await files.remove([assetFileKey(file)]);
     throw new Error('saving a picture failed');
   }
@@ -118,19 +126,32 @@ export async function importInDesign(
   const saved = { stickers: 0, logos: 0 };
   let texts = 0;
   let unnamed = 0;
+  const places = input.places ?? [];
   for (const [i, page] of pages.entries()) {
     const name = pages.length > 1 ? `${input.name} · ${i + 1}` : input.name;
-    // the page's pictures: logos with the logos, the rest with the stickers, each one movable on the card
+    const aspect = aspectOf(page.page);
+    // the page's pictures: stickers (an imported logo too), each one movable on the card and filed where the template is
     const stickers = [];
     for (const s of await page.stickers()) {
-      const folder = await folderId(s.logo ? FOLDERS.logo : FOLDERS.sticker);
-      const { id, added } = await savePicture(s, folder, s.name || `${input.name} · ${++unnamed}`);
+      const folder = await folderId(FOLDERS.sticker);
+      const { id, added } = await savePicture(s, folder, s.name || `${input.name} · ${++unnamed}`, { places, role: 'sticker', aspect });
       if (added) saved[s.logo ? 'logos' : 'stickers']++;
       stickers.push({ assetId: id, places: s.places });
     }
+    // the background alone, so a customer can swap it; the lines and glyphs that go with the texts lie over it
     const bg = await page.background();
-    const { id: assetId } = await savePicture({ ...bg, ext: 'jpg', mime: 'image/jpeg' }, backgrounds, name);
-    const built = page.build({ assetId, newId, stickers, available: (family, weight) => have.has(`${family}|${weight}`) || builtin(family, weight) });
+    const textArea = page.textArea();
+    const { id: assetId } = await savePicture({ ...bg, ext: 'jpg', mime: 'image/jpeg' }, backgrounds, name, {
+      places,
+      role: 'background',
+      aspect,
+      metadata: { ...(textArea && { textArea }) },
+    });
+    const decor = await page.decorLayer();
+    const decorAssetId = decor
+      ? (await savePicture({ ...decor, ext: 'png', mime: 'image/png' }, await folderId(FOLDERS.decor), `${name} · עיטורים`, { places, role: 'decor', aspect })).id
+      : undefined;
+    const built = page.build({ assetId, newId, stickers, decorAssetId, available: (family, weight) => have.has(`${family}|${weight}`) || builtin(family, weight) });
     built.missingFonts.forEach((f) => missingFonts.add(f));
     const canvas = validateDoc(built.canvas);
     if (!canvas) throw new ExportError(`לא הצלחנו לבנות תבנית מעמוד ${i + 1}`);

@@ -1,6 +1,6 @@
 import * as fontkit from 'fontkit';
 import sharp, { type OverlayOptions } from 'sharp';
-import { FIELD_LOCKS, LOCKED, PAGE_PRESETS } from './canvas';
+import { FIELD_LOCKS, LOCKED, PAGE_PRESETS, TREE_SWAP } from './canvas';
 import type { CanvasDoc, ImageElement, TextElement } from './types';
 
 /**
@@ -78,6 +78,8 @@ const MAX_STICKER = 2000;
 const LOGO_NAME = /לוגו|logo|סמל/i;
 /** a customer may move, resize, turn and remove a sticker, not swap or recolour it */
 const STICKER_LOCKS = { content: false, transform: true, delete: true, style: false };
+/** a customer may swap the background picture, and nothing else about it */
+const BACKGROUND_LOCKS = { content: true, transform: false, delete: false, style: false };
 
 const MM = 25.4 / 72;
 const hebrew = /[֐-׿]/;
@@ -282,10 +284,14 @@ export class InDesignExport {
     return (f.layout(text).positions.reduce((a, p) => a + p.xAdvance, 0) / f.unitsPerEm) * s.size;
   }
 
-  /** a frame that is a line (a divider, a rule): too thin or too long to be a sticker, it stays drawn in the background */
+  /**
+   * A frame that is a line (a divider, a rule, a short bar beside a text): too thin or too long to be a sticker, it is drawn
+   * with the texts' decoration (`decorLayer`)
+   */
   private isRule(b: Block) {
     const lo = Math.min(b.frame.w, b.frame.h);
-    return lo < 3.4 || Math.max(b.frame.w, b.frame.h) / lo > 12;
+    const ratio = Math.max(b.frame.w, b.frame.h) / lo;
+    return lo < 3.4 || ratio > 12 || (lo < 14 && ratio > 4);
   }
 
   private isPage(b: Block) {
@@ -464,19 +470,25 @@ export class InDesignExport {
     return [...out.values()];
   }
 
-  /** the page's picture with the glyphs lifted from the render on it (and with `stickers: false`, every frame's graphics too), as JPEG */
-  async background(opts: { stickers?: boolean } = { stickers: true }): Promise<{ data: Buffer; width: number; height: number }> {
-    // the page's picture, or a white page 150 dpi wide when the design is all frames
+  /** the page's picture, or a white page 150 dpi wide when the design is all frames; and its pixels per pt */
+  private async basePicture() {
     const base = this.blocks.find((b) => this.isPage(b));
     const pic = base
       ? this.picture(base.img!)
       : await sharp({ create: { width: Math.round((this.pageW / 72) * 150), height: Math.round((this.pageH / 72) * 150), channels: 3, background: '#FFFFFF' } }).png().toBuffer();
     const { width: W = 0, height: H = 0 } = await sharp(pic).metadata();
-    const scale = W / this.pageW;
+    return { base, pic, W, H, scale: W / this.pageW };
+  }
+
+  /**
+   * What is drawn over the page's picture, as layers W x H: the frames' pictures (`frames`: every frame but the lines; those
+   * are stickers on the card unless baked in), the lines (`rules`: dividers), and the glyphs lifted from the finished render
+   * (`glyphs`: quote marks, icon letters).
+   */
+  private async drawn(base: Block | undefined, W: number, H: number, scale: number, take: { frames: boolean; rules: boolean; glyphs: boolean }) {
     const layers: OverlayOptions[] = [];
-    // lines stay drawn in; the frames' other pictures are stickers on the card (see `stickers`), unless the caller bakes them in
     for (const b of this.blocks) {
-      if (b === base || (opts.stickers && !this.isRule(b))) continue;
+      if (b === base || !(this.isRule(b) ? take.rules : take.frames)) continue;
       for (const src of [b.frame.bg, b.img]) {
         if (!src) continue;
         const w = Math.max(1, Math.round(b.frame.w * scale));
@@ -494,7 +506,7 @@ export class InDesignExport {
       }
     }
     const render = this.files.get('publication-web-resources/Thumbnails/Share/share.png');
-    if (render && this.firstPage && this.decor.length) {
+    if (take.glyphs && render && this.firstPage && this.decor.length) {
       const { width: RW = 0, height: RH = 0 } = await sharp(render).metadata();
       for (const t of this.decor) {
         for (const l of t.lines) {
@@ -508,9 +520,59 @@ export class InDesignExport {
         }
       }
     }
+    return layers;
+  }
+
+  /**
+   * The page's picture as JPEG: the background a customer can swap. Alone by default, so nothing that goes with the texts
+   * is burnt into it: the lines and the glyphs are `decorLayer()`, the frames' pictures are stickers. `decor: true` draws
+   * the lines and glyphs in too, `stickers: false` the frames' pictures (a flat picture of the page, for a dry look).
+   */
+  async background(opts: { stickers?: boolean; decor?: boolean } = {}): Promise<{ data: Buffer; width: number; height: number }> {
+    const { base, pic, W, H, scale } = await this.basePicture();
+    const layers = await this.drawn(base, W, H, scale, { frames: opts.stickers === false, rules: !!opts.decor, glyphs: !!opts.decor });
     const data = await sharp(pic).flatten({ background: '#FFFFFF' }).composite(layers).jpeg({ quality: 92 }).toBuffer();
     const m = await sharp(data).metadata();
     return { data, width: m.width ?? 0, height: m.height ?? 0 };
+  }
+
+  /**
+   * The drawing that goes with the texts (divider lines, quote marks, icon letters) on a see-through page the size of the
+   * background, as PNG: it stays on the card when the customer swaps the background. Null when the page has none.
+   */
+  async decorLayer(): Promise<{ data: Buffer; width: number; height: number } | null> {
+    const { base, W, H, scale } = await this.basePicture();
+    const layers = await this.drawn(base, W, H, scale, { frames: false, rules: true, glyphs: true });
+    if (!layers.length) return null;
+    const data = await sharp({ create: { width: W, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .composite(layers)
+      .png()
+      .toBuffer();
+    return { data, width: W, height: H };
+  }
+
+  /** where the texts stand on the page, in mm (the box round all of them): the background's text area */
+  textArea(): { x_mm: number; y_mm: number; w_mm: number; h_mm: number } | null {
+    const pts: [number, number][] = [];
+    for (const t of this.texts) {
+      const rad = (t.frame.rot * Math.PI) / 180;
+      for (const l of t.lines) {
+        if (!l) continue;
+        const corners4: [number, number][] = [
+          [l.x, l.y],
+          [l.x + l.width, l.y],
+          [l.x, l.y + l.style.size],
+          [l.x + l.width, l.y + l.style.size],
+        ];
+        for (const [x, y] of corners4) pts.push([t.frame.x + x * Math.cos(rad) - y * Math.sin(rad), t.frame.y + x * Math.sin(rad) + y * Math.cos(rad)]);
+      }
+    }
+    if (!pts.length) return null;
+    const x0 = Math.max(0, Math.min(...pts.map((p) => p[0])));
+    const y0 = Math.max(0, Math.min(...pts.map((p) => p[1])));
+    const x1 = Math.min(this.pageW, Math.max(...pts.map((p) => p[0])));
+    const y1 = Math.min(this.pageH, Math.max(...pts.map((p) => p[1])));
+    return { x_mm: round(x0 * MM), y_mm: round(y0 * MM), w_mm: round((x1 - x0) * MM), h_mm: round((y1 - y0) * MM) };
   }
 
   /**
@@ -523,6 +585,8 @@ export class InDesignExport {
     available: (family: string, weight: number) => boolean;
     /** the page's stickers, saved: under the texts, in the export's order */
     stickers?: { assetId: string; places: StickerPlace[] }[];
+    /** the drawing that goes with the texts (`decorLayer`), saved: over the stickers, under the texts */
+    decorAssetId?: string;
   }) {
     const report: string[] = [];
     /** "family weight" of each font a text wants and neither the export nor the site has (it got a built-in font) */
@@ -530,6 +594,9 @@ export class InDesignExport {
     const images: ImageElement[] = (opts.stickers ?? []).flatMap((s) =>
       s.places.map((p) => ({ id: opts.newId(), type: 'image' as const, ...p, asset_id: s.assetId, locks: STICKER_LOCKS })),
     );
+    // the decoration covers the page and stays put: the customer never picks it up
+    if (opts.decorAssetId)
+      images.push({ id: opts.newId(), type: 'image', x_mm: 0, y_mm: 0, w_mm: this.page.width_mm, h_mm: this.page.height_mm, rotation: 0, asset_id: opts.decorAssetId, locks: LOCKED });
     const seen = new Set<string>();
     const content: TextElement[] = this.texts.map((t) => {
       const lines = t.lines.filter(Boolean) as Line[];
@@ -580,7 +647,8 @@ export class InDesignExport {
       schema_version: 2,
       page: this.page,
       layers: {
-        background: { fill: { type: 'solid', color: '#FFFFFF' }, image: { asset_id: opts.assetId, fit: 'cover' }, locks: LOCKED },
+        // the customer may swap the background for another filed on the template's places (same shape); what is on it stays
+        background: { fill: { type: 'solid', color: '#FFFFFF' }, image: { asset_id: opts.assetId, fit: 'cover' }, locks: BACKGROUND_LOCKS, swap_collection_id: TREE_SWAP },
         content: [...images, ...content],
         overlay: [],
       },

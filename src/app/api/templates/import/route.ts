@@ -38,6 +38,8 @@ export async function POST(req: Request) {
     // no places: filed later on the tree page
   }
   const labelId = text('labelId', 60) || null;
+  // every part the import makes (background, stickers, decoration) is filed where the template is: a place is required
+  if (!places.length) return NextResponse.json({ error: 'בחרו קטגוריה בעץ לפני הייבוא: הרקע, המדבקות והתבנית יתויקו בה' }, { status: 400 });
   if (audience && !places.length) {
     const why = await topicConflictFor(topic, audience);
     if (why) return NextResponse.json({ error: why }, { status: 400 });

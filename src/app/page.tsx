@@ -217,6 +217,10 @@ function AdminHome() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (!newPlaces.length) {
+      setError('בחרו קודם קטגוריה בעץ: הרקע, המדבקות והתבנית יתויקו בה.');
+      return;
+    }
     setImporting(true);
     setError('');
     try {
@@ -235,7 +239,7 @@ function AdminHome() {
       // an export of several pages makes a draft of each: the first opens, the others wait in the list
       if (r.ids.length > 1) notes.push(`נוצרו ${r.ids.length} טיוטות, אחת לכל עמוד בייצוא. הראשונה נפתחת עכשיו.`);
       if (r.stickers || r.logos)
-        notes.push(`נשמרו בספריית התמונות: ${[r.stickers && `${r.stickers} מדבקות (בתיקייה "מדבקות")`, r.logos && `${r.logos} לוגואים (בתיקייה "לוגואים")`].filter(Boolean).join(', ')}. הרקע נשמר בתיקייה "רקעים".`);
+        notes.push(`נשמרו בספריית התמונות: ${r.stickers + r.logos} מדבקות (בתיקייה "מדבקות"). הרקע נשמר בתיקייה "רקעים", והקווים והסימנים שליד הטקסטים בתיקייה "עיטורי נוסח".`);
       if (r.fontsAdded.length) notes.push(`גופנים שנוספו לאתר: ${r.fontsAdded.join(', ')}`);
       // the export left a font out: its texts got a built-in font until the real one is uploaded (or another is picked)
       if (r.missingFonts.length)
