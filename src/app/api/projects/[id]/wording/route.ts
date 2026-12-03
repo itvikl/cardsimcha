@@ -45,7 +45,7 @@ export async function POST(req: Request, { params }: Ctx) {
   let error = '';
   const result = await updateProject(user, id, {
     canvas: (p) => {
-      const next = swapWording(p.canvas, wording, { part, tone: bg?.tone ?? null, isDecor: (a) => decorIds.has(a) });
+      const next = swapWording(p.canvas, wording, { part, tone: bg?.tone ?? null, textColors: bg?.textColors ?? null, isDecor: (a) => decorIds.has(a) });
       if ('error' in next) {
         error = next.error;
         return null;

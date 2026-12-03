@@ -9,6 +9,7 @@ import { DIVIDERS, newDivider } from '../src/lib/elements';
 import type { CanvasDoc, ImageElement, TextElement } from '../src/lib/types';
 import { DARK_TEXT, fitWording, readableColor } from '../src/lib/wordingFit';
 import { partsOf, swapWording, wordingParts, type WordingSource } from '../src/lib/wordingSwap';
+import { colorsOfTexts } from '../src/lib/wordingParts';
 
 let n = 0;
 function test(name: string, fn: () => void) {
@@ -561,6 +562,25 @@ test('wording parts: a small line over the title and the title lines are the hea
   // marked parts win over the guess
   const marked = partsOf([{ ...shabbat[0], part: 'body' }, shabbat[1]]);
   assert.deepEqual([...marked.entries()], [['bsd', 'body']]);
+});
+
+test("background text colours: a swap colours each text by its part from the new background's set", () => {
+  const to = { ...swapInfo.get('a-bg2')!, textColors: { header: '#123456', footer: '#ABCDEF' } };
+  const out = fitWording(cardWithArea(), swapInfo.get('a-bg1'), to, isDecor);
+  // two texts: the top one is the header, the other the body, which has no colour of its own and takes the header's
+  assert.equal(text(out, 'top').font.color, '#123456');
+  assert.equal(text(out, 'bottom').font.color, '#123456');
+  // without a set, the dark/light choice as before
+  assert.equal(text(fitWording(cardWithArea(), swapInfo.get('a-bg1'), swapInfo.get('a-bg2'), isDecor), 'top').font.color, DARK_TEXT);
+  // a wording swap onto a background with a set: the footer takes its own colour
+  const swapped = swapWording(cardWithArea(), libraryWording(), { tone: 0.9, textColors: { header: '#123456', body: '#222222', footer: '#ABCDEF' }, isDecor: decorToo });
+  assert.ok(!('error' in swapped));
+  const colors = swapped.layers.content.filter((e): e is TextElement => e.type === 'text').map((t) => t.font.color);
+  assert.deepEqual(colors, ['#123456', '#222222', '#ABCDEF']);
+  // an import gives its background the page's own colours, per part
+  const page = libraryWording().elements.filter((e): e is TextElement => e.type === 'text');
+  page[0].design_color = '#aa0000';
+  assert.deepEqual(colorsOfTexts(page), { header: '#AA0000', body: '#F5D27A', footer: '#F5D27A' });
 });
 
 console.log(`\n${n} passed`);

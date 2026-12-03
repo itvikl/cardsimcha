@@ -23,6 +23,8 @@ export type ImageAsset = {
   tone?: number;
   /** the page shape it is made for (width over height); missing: any shape */
   aspect?: number;
+  /** a background's text colours per wording part: a wording moved onto it takes them (see wordingFit.ts) */
+  textColors?: { header?: string; body?: string; footer?: string };
 };
 
 // ---- card format v2 (docs/design/v2-foundation.md §4) ----------------------------------

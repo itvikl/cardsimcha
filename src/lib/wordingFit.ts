@@ -1,10 +1,13 @@
 import type { CanvasDoc, CanvasElement, TextElement } from './types';
+import { colorForPart, partsOf, type TextColors } from './wordingParts';
 
 /**
  * Moving a card's wording onto another background. A background an import saved knows its text area (where the designer
  * set the texts) and its tone there (how light the picture is under the texts). When the background is swapped, the
  * wording (every text and the decoration drawn with them) moves from the old text area into the new one, scaled to fit
- * it, and each text takes a colour that reads on the new background. Stickers stay where they are.
+ * it, and each text takes the new background's colour for its part (header, body, footer: the admin sets them in the
+ * library, an import takes the page's own), or, for a background without them, a colour that reads on it. Stickers stay
+ * where they are. The customer may change a colour afterwards.
  *
  * The editor does this when a background is picked, and the server does the same again when a customer's design is
  * saved (it never takes a customer's positions on trust), so both give the same card.
@@ -12,7 +15,7 @@ import type { CanvasDoc, CanvasElement, TextElement } from './types';
 
 export type Box = { x_mm: number; y_mm: number; w_mm: number; h_mm: number };
 /** what a background knows about where its texts go */
-export type BackgroundInfo = { textArea?: Box | null; tone?: number | null };
+export type BackgroundInfo = { textArea?: Box | null; tone?: number | null; textColors?: TextColors | null };
 
 /** dark and light text, for a background the designer's colour doesn't read on */
 export const DARK_TEXT = '#1B1F1C';
@@ -59,6 +62,9 @@ export function fitWording(doc: CanvasDoc, from: BackgroundInfo | undefined, to:
   const by = move ? b!.y_mm + b!.h_mm / 2 : 0;
   const at = (x: number, y: number) => ({ x_mm: round(bx + (x - ax) * s), y_mm: round(by + (y - ay) * s) });
   const tone = typeof to?.tone === 'number' ? to.tone : null;
+  // the background's own colours, by the part each text is in
+  const palette = to?.textColors && Object.values(to.textColors).some(Boolean) ? to.textColors : null;
+  const parts = palette ? partsOf([...doc.layers.content, ...doc.layers.overlay].filter((e): e is TextElement => e.type === 'text')) : null;
   // a sticker in or just round the wording (rings under the names, an ornament between its parts) goes with it; one
   // further out (a corner) stays where it is
   const padX = move ? a!.w_mm * NEAR : 0;
@@ -83,13 +89,15 @@ export function fitWording(doc: CanvasDoc, from: BackgroundInfo | undefined, to:
           ...(t.stroke && { stroke: { ...t.stroke, width_mm: round(t.stroke.width_mm * s) } }),
         };
       }
-      if (tone !== null) t = { ...t, font: { ...t.font, color: readableColor(t.design_color ?? t.font.color, tone) } };
+      const own = palette ? colorForPart(palette, parts!.get(t.id)) : undefined;
+      if (own) t = { ...t, font: { ...t.font, color: own } };
+      else if (tone !== null) t = { ...t, font: { ...t.font, color: readableColor(t.design_color ?? t.font.color, tone) } };
       return t;
     }
     if (move && e.type === 'image' && (isDecor(e.asset_id) || withWording(e))) return { ...e, ...at(e.x_mm, e.y_mm), w_mm: round(e.w_mm * s), h_mm: round(e.h_mm * s) };
     return e;
   };
-  if (!move && tone === null) return doc;
+  if (!move && tone === null && !palette) return doc;
   // the card's area is now where its wording landed, so the next swap moves it from there
   const background = move
     ? { ...doc.layers.background, text_area: { x_mm: round(bx - (a!.w_mm * s) / 2), y_mm: round(by - (a!.h_mm * s) / 2), w_mm: round(a!.w_mm * s), h_mm: round(a!.h_mm * s) } }

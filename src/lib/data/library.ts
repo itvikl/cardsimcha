@@ -1,5 +1,6 @@
 import type { Category, ImageAsset } from '../types';
 import type { Box } from '../wordingFit';
+import type { TextColors } from '../wordingParts';
 import { newId } from './ids';
 import { C, db, now } from './store';
 
@@ -43,6 +44,8 @@ export type AssetDoc = {
   textArea?: Box;
   /** how light the background is under its text area (relative luminance, 0 black to 1 white): the texts' colour follows */
   tone?: number;
+  /** a background's text colours per wording part (header, body, footer): the admin sets them, an import takes the page's own */
+  textColors?: TextColors;
   createdAt: string;
   updatedAt: string;
 };
@@ -73,6 +76,7 @@ const toImage = (a: AssetDoc): ImageAsset => ({
   ...(a.textArea && { textArea: a.textArea }),
   ...(typeof a.tone === 'number' && { tone: a.tone }),
   ...(typeof a.aspect === 'number' && { aspect: a.aspect }),
+  ...(a.textColors && Object.keys(a.textColors).length > 0 && { textColors: a.textColors }),
 });
 
 const oldestFirst = (a: { createdAt: string }, b: { createdAt: string }) => a.createdAt.localeCompare(b.createdAt);
@@ -89,7 +93,7 @@ export async function listCategories(): Promise<Category[]> {
 export async function listImages(): Promise<ImageAsset[]> {
   const rows = await db.pick<AssetDoc>(
     C.assets,
-    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone', 'aspect'],
+    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone', 'aspect', 'textColors'],
     ['workspaceId', '==', null],
     ['kind', '==', 'image'],
   );
@@ -219,6 +223,32 @@ export async function setImageRole(id: string, role: 'background' | 'sticker'): 
   });
 }
 
+/**
+ * A background's text colours, one per part (#RRGGBB; a part left out takes the nearest one's). `onlyIfNone` leaves
+ * colours already set (an import never overwrites the admin's). Null when it is missing.
+ */
+export async function setImageTextColors(id: string, colors: TextColors, onlyIfNone = false): Promise<ImageAsset | null> {
+  return db.tx(async (t) => {
+    const a = await t.get<AssetDoc>(C.assets, id);
+    if (!a) return null;
+    if (onlyIfNone && a.textColors && Object.keys(a.textColors).length) return toImage(a);
+    const textColors = cleanTextColors(colors);
+    t.update(C.assets, id, { textColors, updatedAt: now() });
+    return toImage({ ...a, textColors });
+  });
+}
+
+/** the parts' colours that are real #RRGGBB colours, upper case */
+export function cleanTextColors(v: unknown): TextColors {
+  const out: TextColors = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const p of ['header', 'body', 'footer'] as const) {
+    const c = (v as Record<string, unknown>)[p];
+    if (typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c)) out[p] = c.toUpperCase();
+  }
+  return out;
+}
+
 /** returns the file key to remove, or null if missing */
 export async function deleteImage(id: string): Promise<string | null> {
   return db.tx(async (t) => {
@@ -241,7 +271,7 @@ export async function fileKeyOfImage(file: string): Promise<string | null> {
 export async function listHomeWall(): Promise<ImageAsset[]> {
   const rows = await db.pick<AssetDoc>(
     C.assets,
-    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone', 'aspect'],
+    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone', 'aspect', 'textColors'],
     ['workspaceId', '==', null],
     ['kind', '==', 'image'],
   );

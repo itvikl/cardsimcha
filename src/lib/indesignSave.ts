@@ -3,7 +3,7 @@ import { unzipSync } from 'fflate';
 import { createExtractorFromData } from 'node-unrar-js';
 import { addFont, fontFileKey, listFonts } from './data/fonts';
 import { newId, stableId } from './data/ids';
-import { addImage, aspectOf, assetFileKey, createCategory, getImage, listCategories, refileImage, type AssetRole } from './data/library';
+import { addImage, aspectOf, assetFileKey, createCategory, getImage, listCategories, refileImage, setImageTextColors, type AssetRole } from './data/library';
 import { createTemplate } from './data/projects';
 import { saveWording } from './data/wordings';
 import { files } from './files';
@@ -13,6 +13,8 @@ import { ExportError, InDesignExport, exportFiles, exportPages, type Sticker } f
 import type { Audience } from './categories';
 import { validateDoc } from './canvas';
 import type { Box } from './wordingFit';
+import { colorsOfTexts } from './wordingParts';
+import type { TextElement } from './types';
 
 /** the library folders an import files its pictures in (made the first time; the site's backgrounds folder is רקעים) */
 const FOLDERS = {
@@ -156,6 +158,8 @@ export async function importInDesign(
     built.missingFonts.forEach((f) => missingFonts.add(f));
     const canvas = validateDoc(built.canvas);
     if (!canvas) throw new ExportError(`לא הצלחנו לבנות תבנית מעמוד ${i + 1}`);
+    // the background's text colours: the designer's own on this page, per part (colours the admin set stay)
+    await setImageTextColors(assetId, colorsOfTexts(canvas.layers.content.filter((e): e is TextElement => e.type === 'text')), true);
     const result = await createTemplate({
       name,
       topic: input.topic ?? '',

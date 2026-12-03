@@ -9,6 +9,9 @@ import { useMe } from '@/components/Auth';
 import { PlaceChips, PlacePicker, sameIds, useTreeData } from '@/components/PlacePicker';
 import { STAGE_FOLDER } from '@/lib/stage';
 import { WordingPage } from '@/components/WordingPage';
+import { DARK_TEXT, LIGHT_TEXT } from '@/lib/wordingFit';
+import { PART_NAMES } from '@/lib/wordingParts';
+import type { WordingPart } from '@/lib/types';
 
 /**
  * The library a template is built from, in three parts: רקעים (a clean page picture with a text area), נוסחים (the
@@ -256,6 +259,7 @@ function Library() {
             {img.width}×{img.height}
           </span>
         </span>
+        {img.role === 'background' && <TextColorsEditor img={img} onSave={(textColors) => act(() => api(`/api/images/${img.id}`, json('PATCH', { textColors })))} />}
         {tree && <PlaceChips nodes={tree.nodes} ids={placesOf(img)} />}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {tab === 'unsorted' ? (
@@ -461,5 +465,69 @@ function Library() {
         />
       )}
     </main>
+  );
+}
+
+type TextColors = NonNullable<ImageAsset['textColors']>;
+const PARTS: WordingPart[] = ['header', 'body', 'footer'];
+
+/**
+ * A background's text colours, one per part of the wording: a card's texts take them when the background is swapped in
+ * (the customer may still change them). Shown as the words on the background itself, so the admin sees they read.
+ */
+function TextColorsEditor({ img, onSave }: { img: ImageAsset; onSave: (c: TextColors) => void }) {
+  const saved = useMemo(() => img.textColors ?? {}, [img.textColors]);
+  const [colors, setColors] = useState<TextColors>(saved);
+  useEffect(() => setColors(saved), [saved]);
+  const dirty = JSON.stringify(colors) !== JSON.stringify(saved);
+  const none = !PARTS.some((p) => colors[p]);
+  // a part left empty takes the nearest one's colour, as the swap does
+  const shown = (p: WordingPart) => colors[p] ?? (p === 'header' ? colors.body ?? colors.footer : p === 'footer' ? colors.body ?? colors.header : colors.header ?? colors.footer);
+  const fallback = typeof img.tone === 'number' && img.tone < 0.4 ? LIGHT_TEXT : DARK_TEXT;
+  return (
+    <div className="text-colors">
+      <span className="field-label">צבעי טקסט לרקע הזה</span>
+      <div className="text-colors-sample" style={{ backgroundImage: `url(/api/uploads/${img.file})` }}>
+        {PARTS.map((p) => (
+          <span key={p} className={`tc-${p}`} style={{ color: shown(p) ?? fallback }}>
+            {p === 'header' ? 'מזל טוב' : p === 'body' ? 'שורות הברכה עצמה' : 'באהבה, המשפחה'}
+          </span>
+        ))}
+      </div>
+      {PARTS.map((p) => (
+        <label key={p} className="tc-row">
+          <span>{PART_NAMES[p]}</span>
+          <input type="color" value={colors[p] ?? shown(p) ?? fallback} onChange={(e) => setColors((c) => ({ ...c, [p]: e.target.value.toUpperCase() }))} aria-label={`צבע ה${PART_NAMES[p]}`} />
+          <code>{colors[p] ?? (shown(p) ? 'כמו חלק אחר' : 'לא נקבע')}</code>
+          {colors[p] && (
+            <button
+              type="button"
+              className="btn small"
+              aria-label={`ניקוי צבע ה${PART_NAMES[p]}`}
+              onClick={() =>
+                setColors((c) => {
+                  const next = { ...c };
+                  delete next[p];
+                  return next;
+                })
+              }
+            >
+              ×
+            </button>
+          )}
+        </label>
+      ))}
+      {none && <span className="status">לא נקבעו צבעים: הטקסט יהיה כהה או לבן, מה שנקרא על הרקע.</span>}
+      {dirty && (
+        <div className="row" style={{ gap: 6 }}>
+          <button type="button" className="btn small primary" onClick={() => onSave(colors)}>
+            שמירת הצבעים
+          </button>
+          <button type="button" className="btn small" onClick={() => setColors(saved)}>
+            ביטול
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

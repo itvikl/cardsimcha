@@ -1,4 +1,5 @@
 import { fitWording, type Box } from './wordingFit';
+import type { TextColors } from './wordingParts';
 import type { BackgroundLayer, CanvasDoc, CanvasElement, Feature, Field, Fill, LayerName, Locks, TextElement, WordingPart } from './types';
 
 export const PAGE_PRESETS = [
@@ -415,7 +416,7 @@ export function applyEdits(
   stored: CanvasDoc,
   incoming: unknown,
   actor: Actor,
-  assets: { id: string; categoryId: string; inTree?: boolean; sticker?: boolean; role?: string; textArea?: Box; tone?: number }[] = [],
+  assets: { id: string; categoryId: string; inTree?: boolean; sticker?: boolean; role?: string; textArea?: Box; tone?: number; textColors?: TextColors }[] = [],
 ): CanvasDoc | null {
   if (actor === 'author') return validateDoc(incoming);
   const inc = incoming as { layers?: Record<string, unknown> } | null;

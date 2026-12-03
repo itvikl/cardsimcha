@@ -1,6 +1,6 @@
 import { requireAdmin } from '@/lib/auth';
 import { NextResponse } from 'next/server';
-import { deleteImage, renameImage, setHomeWall, setImageRole } from '@/lib/data/library';
+import { cleanTextColors, deleteImage, renameImage, setHomeWall, setImageRole, setImageTextColors } from '@/lib/data/library';
 import { files } from '@/lib/files';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -12,6 +12,11 @@ export async function PATCH(req: Request, { params }: Ctx) {
   const body = await req.json().catch(() => null);
   if (typeof body?.homeWall === 'boolean') {
     const img = await setHomeWall(id, body.homeWall);
+    return img ? NextResponse.json(img) : NextResponse.json({ error: 'לא נמצא' }, { status: 404 });
+  }
+  // a background's text colours per part (the library page): a wording moved onto it takes them
+  if (body?.textColors !== undefined) {
+    const img = await setImageTextColors(id, cleanTextColors(body.textColors));
     return img ? NextResponse.json(img) : NextResponse.json({ error: 'לא נמצא' }, { status: 404 });
   }
   // what it is in the library (the library page's tabs): a background or a sticker
