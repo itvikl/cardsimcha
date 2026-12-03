@@ -9,6 +9,7 @@ import { useMe } from '@/components/Auth';
 import { PlaceChips, PlacePicker, sameIds, useTreeData } from '@/components/PlacePicker';
 import { STAGE_FOLDER } from '@/lib/stage';
 import { WordingPage } from '@/components/WordingPage';
+import { TextAreasEditor } from '@/components/TextAreasEditor';
 import { DARK_TEXT, LIGHT_TEXT } from '@/lib/wordingFit';
 import { PART_NAMES } from '@/lib/wordingParts';
 import type { WordingPart } from '@/lib/types';
@@ -98,6 +99,8 @@ function Library() {
   /** files chosen for upload, waiting for where they are filed */
   const [pending, setPending] = useState<{ role: 'background' | 'sticker'; files: File[] } | null>(null);
   /** what the tree picker is open for */
+  /** the background whose text areas are being drawn */
+  const [areasFor, setAreasFor] = useState<ImageAsset | null>(null);
   const [placing, setPlacing] = useState<{ kind: 'image'; items: ImageAsset[] } | { kind: 'wording'; items: Wording[] } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const { data: tree } = useTreeData();
@@ -247,18 +250,32 @@ function Library() {
       <div className={'img' + (img.role === 'background' ? ' lib-bg' : '')} style={img.role === 'background' && img.aspect ? { aspectRatio: String(img.aspect) } : undefined}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={urlOf(img)} alt={img.name} loading="lazy" />
+        {img.role === 'background' &&
+          (img.textAreas ?? []).map((a, i) => (
+            <span key={i} className="lib-area lib-area-frost" aria-hidden style={{ left: `${a.x * 100}%`, top: `${a.y * 100}%`, width: `${a.w * 100}%`, height: `${a.h * 100}%` }} />
+          ))}
       </div>
       <figcaption className="meta">
         <input type="text" defaultValue={img.name} aria-label="שם" maxLength={100} style={{ minHeight: 32, padding: '4px 8px' }} onBlur={(e) => renameImage(img, e.target.value)} />
         <span className="lib-tags">
           {img.role === 'background' && <span className="lib-tag">{img.aspect ? shapeName(img.aspect) : 'כל צורה'}</span>}
-          {img.role === 'background' && (img.textArea ? <span className="lib-tag ok">יש אזור טקסט</span> : <span className="lib-tag warn">בלי אזור טקסט</span>)}
+          {img.role === 'background' &&
+            (img.textAreas?.length ? (
+              <span className="lib-tag ok">{img.textAreas.length === 1 ? 'אזור טקסט אחד' : `${img.textAreas.length} אזורי טקסט`}</span>
+            ) : (
+              <span className="lib-tag warn">בלי אזור טקסט</span>
+            ))}
           {typeof img.tone === 'number' && <span className="lib-tag">{img.tone > 0.4 ? 'בהיר' : 'כהה'} מתחת לטקסט</span>}
           {tab === 'unsorted' && <span className="lib-tag">תיקייה: {folderName.get(img.categoryId) ?? '—'}</span>}
           <span className="count">
             {img.width}×{img.height}
           </span>
         </span>
+        {img.role === 'background' && (
+          <button type="button" className="btn small" onClick={() => setAreasFor(img)}>
+            {img.textAreas?.length ? 'עריכת אזורי הטקסט' : 'סימון אזורי טקסט'}
+          </button>
+        )}
         {img.role === 'background' && <TextColorsEditor img={img} onSave={(textColors) => act(() => api(`/api/images/${img.id}`, json('PATCH', { textColors })))} />}
         {tree && <PlaceChips nodes={tree.nodes} ids={placesOf(img)} />}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -445,6 +462,20 @@ function Library() {
             const p = pending;
             setPending(null);
             void upload(p.role, p.files, ids);
+          }}
+        />
+      )}
+
+      {areasFor && (
+        <TextAreasEditor
+          src={urlOf(areasFor)}
+          name={areasFor.name}
+          aspect={areasFor.aspect ?? areasFor.width / areasFor.height}
+          value={areasFor.textAreas ?? []}
+          onClose={() => setAreasFor(null)}
+          onSave={async (textAreas) => {
+            await api(`/api/images/${areasFor.id}`, json('PATCH', { textAreas }));
+            await load();
           }}
         />
       )}

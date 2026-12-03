@@ -20,7 +20,7 @@
     "import:indesign": "tsx --env-file-if-exists=.env.local scripts/import-indesign.ts",
     "copy:dev": "tsx --env-file-if-exists=.env.local scripts/copy-to-dev.ts",
     "unpublish:all": "tsx --env-file-if-exists=.env.local scripts/unpublish-all.ts",
-    "backfill:text-colors": "tsx --env-file-if-exists=.env.local scripts/backfill-text-colors.ts",
+    "backfill:backgrounds": "tsx --env-file-if-exists=.env.local scripts/backfill-backgrounds.ts",
     "add:props": "tsx --env-file-if-exists=.env.local scripts/add-props.ts"
   },
   "keywords": [],

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { applyEdits, emptyDoc, features, FIELD_LOCKS, findElement, LOCKED, moveInLayer, moveTo, OPEN, validateDoc, validateTextLook } from '../src/lib/canvas';
 import { migrateV1, toV2, type CanvasDocV1 } from '../src/lib/canvas-v1';
 import { DIVIDERS, newDivider } from '../src/lib/elements';
-import type { CanvasDoc, ImageElement, TextElement } from '../src/lib/types';
+import type { CanvasDoc, ImageElement, ShapeElement, TextElement } from '../src/lib/types';
 import { DARK_TEXT, fitWording, readableColor } from '../src/lib/wordingFit';
 import { partsOf, swapWording, wordingParts, type WordingSource } from '../src/lib/wordingSwap';
 import { colorsOfTexts } from '../src/lib/wordingParts';
@@ -581,6 +581,56 @@ test("background text colours: a swap colours each text by its part from the new
   const page = libraryWording().elements.filter((e): e is TextElement => e.type === 'text');
   page[0].design_color = '#aa0000';
   assert.deepEqual(colorsOfTexts(page), { header: '#AA0000', body: '#F5D27A', footer: '#F5D27A' });
+});
+
+test('text areas: a title in its own area goes to the top area, the rest to the bottom one; a panel moves with its texts', () => {
+  const d = imported();
+  // a title at the top (y 20) and the rest below (y 100): two areas, with a shaded panel under the lower texts
+  d.layers.background.text_areas = [
+    { x_mm: 20, y_mm: 20, w_mm: 100, h_mm: 20 },
+    { x_mm: 20, y_mm: 100, w_mm: 100, h_mm: 40 },
+  ];
+  d.layers.background.text_area = { x_mm: 20, y_mm: 20, w_mm: 100, h_mm: 120 };
+  const panel: ShapeElement = { id: 'panel', type: 'shape', shape: 'rect', x_mm: 20, y_mm: 100, w_mm: 100, h_mm: 40, rotation: 0, fill: { type: 'solid', color: '#573C1E' }, opacity: 0.17, locks: LOCKED, wording: true };
+  const own: ShapeElement = { id: 'own', type: 'shape', shape: 'rect', x_mm: 170, y_mm: 260, w_mm: 20, h_mm: 20, rotation: 0, fill: { type: 'solid', color: '#573C1E' }, locks: LOCKED };
+  d.layers.content.splice(2, 0, panel, own);
+  assert.ok(validateDoc(d));
+  // the new background: a band at the top and a box lower down, each 50 mm wide
+  const to = { textAreas: [{ x: 0.25, y: 0.05, w: 50 / 210, h: 20 / 297 }, { x: 0.25, y: 0.6, w: 50 / 210, h: 20 / 297 }] };
+  const out = fitWording(d, undefined, to, isDecor);
+  const top = text(out, 'top');
+  const bottom = text(out, 'bottom');
+  assert.ok(top.y_mm < 30, `title at ${top.y_mm}`);
+  assert.ok(bottom.y_mm > 170, `body at ${bottom.y_mm}`);
+  const p = findElement(out, 'panel')!.el as ShapeElement;
+  assert.ok(p.y_mm > 170 && Math.abs(p.w_mm - 50) < 0.5, `panel ${p.x_mm},${p.y_mm} ${p.w_mm}`);
+  // the card's own shape away from the wording stays; the card keeps both areas where the wording landed
+  const o = findElement(out, 'own')!.el as ShapeElement;
+  assert.deepEqual([o.x_mm, o.y_mm], [170, 260]);
+  assert.equal(out.layers.background.text_areas?.length, 2);
+  // into a background with one area, the larger group goes into it, and the small one (a label) stays where it was
+  const one = fitWording(d, undefined, { textAreas: [{ x: 0.5, y: 0.5, w: 0.25, h: 0.2 }] }, isDecor);
+  assert.equal(one.layers.background.text_areas?.length, 2);
+  assert.deepEqual([text(one, 'top').x_mm, text(one, 'top').y_mm], [20, 20]);
+  assert.ok(text(one, 'bottom').y_mm >= 148, `body at ${text(one, 'bottom').y_mm}`);
+});
+
+test('wording swap: the new wording brings its shaded panel, and the old one goes', () => {
+  const card = cardWithArea();
+  const old: ShapeElement = { id: 'oldpanel', type: 'shape', shape: 'rect', x_mm: 20, y_mm: 60, w_mm: 100, h_mm: 20, rotation: 0, fill: { type: 'solid', color: '#000000' }, opacity: 0.2, locks: LOCKED, wording: true };
+  card.layers.content.push(old);
+  const w = libraryWording();
+  w.elements.push({ id: 'wpanel', type: 'shape', shape: 'rect', x_mm: 10, y_mm: 28, w_mm: 50, h_mm: 10, rotation: 0, fill: { type: 'solid', color: '#573C1E' }, opacity: 0.17, locks: LOCKED, wording: true });
+  const out = swapWording(card, w, { isDecor: decorToo });
+  assert.ok(!('error' in out));
+  assert.equal(findElement(out, 'oldpanel'), null);
+  const panels = out.layers.content.filter((e): e is ShapeElement => e.type === 'shape' && !!e.wording);
+  assert.equal(panels.length, 1);
+  // twice the size, as the texts: 70 + (10 - 35) * 2 = 20, 70 + (28 - 35) * 2 = 56
+  assert.deepEqual([panels[0].x_mm, panels[0].y_mm, panels[0].w_mm, panels[0].h_mm, panels[0].opacity], [20, 56, 100, 20, 0.17]);
+  // one part leaves the panels
+  const part = swapWording(card, w, { part: 'header', isDecor: decorToo });
+  assert.ok(!('error' in part) && findElement(part, 'oldpanel'));
 });
 
 console.log(`\n${n} passed`);

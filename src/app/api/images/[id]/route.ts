@@ -1,6 +1,6 @@
 import { requireAdmin } from '@/lib/auth';
 import { NextResponse } from 'next/server';
-import { cleanTextColors, deleteImage, renameImage, setHomeWall, setImageRole, setImageTextColors } from '@/lib/data/library';
+import { cleanTextAreas, cleanTextColors, deleteImage, renameImage, setHomeWall, setImageRole, setImageTextAreas, setImageTextColors } from '@/lib/data/library';
 import { files } from '@/lib/files';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -12,6 +12,13 @@ export async function PATCH(req: Request, { params }: Ctx) {
   const body = await req.json().catch(() => null);
   if (typeof body?.homeWall === 'boolean') {
     const img = await setHomeWall(id, body.homeWall);
+    return img ? NextResponse.json(img) : NextResponse.json({ error: 'לא נמצא' }, { status: 404 });
+  }
+  // a background's text areas (the library page draws them): where a wording moved onto it goes
+  if (body?.textAreas !== undefined) {
+    const areas = cleanTextAreas(body.textAreas);
+    if (!areas) return NextResponse.json({ error: 'אזורי טקסט לא תקינים' }, { status: 400 });
+    const img = await setImageTextAreas(id, areas);
     return img ? NextResponse.json(img) : NextResponse.json({ error: 'לא נמצא' }, { status: 404 });
   }
   // a background's text colours per part (the library page): a wording moved onto it takes them

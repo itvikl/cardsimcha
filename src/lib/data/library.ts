@@ -1,5 +1,5 @@
 import type { Category, ImageAsset } from '../types';
-import type { Box } from '../wordingFit';
+import type { Box, Frac } from '../wordingFit';
 import type { TextColors } from '../wordingParts';
 import { newId } from './ids';
 import { C, db, now } from './store';
@@ -46,6 +46,8 @@ export type AssetDoc = {
   tone?: number;
   /** a background's text colours per wording part (header, body, footer): the admin sets them, an import takes the page's own */
   textColors?: TextColors;
+  /** a background's text areas, as shares of the page (0 to 1): an import takes them from its texts, the admin draws them */
+  textAreas?: Frac[];
   createdAt: string;
   updatedAt: string;
 };
@@ -77,6 +79,7 @@ const toImage = (a: AssetDoc): ImageAsset => ({
   ...(typeof a.tone === 'number' && { tone: a.tone }),
   ...(typeof a.aspect === 'number' && { aspect: a.aspect }),
   ...(a.textColors && Object.keys(a.textColors).length > 0 && { textColors: a.textColors }),
+  ...(a.textAreas?.length && { textAreas: a.textAreas }),
 });
 
 const oldestFirst = (a: { createdAt: string }, b: { createdAt: string }) => a.createdAt.localeCompare(b.createdAt);
@@ -93,7 +96,7 @@ export async function listCategories(): Promise<Category[]> {
 export async function listImages(): Promise<ImageAsset[]> {
   const rows = await db.pick<AssetDoc>(
     C.assets,
-    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone', 'aspect', 'textColors'],
+    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone', 'aspect', 'textColors', 'textAreas'],
     ['workspaceId', '==', null],
     ['kind', '==', 'image'],
   );
@@ -238,6 +241,33 @@ export async function setImageTextColors(id: string, colors: TextColors, onlyIfN
   });
 }
 
+/**
+ * A background's text areas (shares of the page). `onlyIfNone` leaves areas already set (an import never overwrites the
+ * admin's). Null when it is missing.
+ */
+export async function setImageTextAreas(id: string, areas: Frac[], onlyIfNone = false): Promise<ImageAsset | null> {
+  return db.tx(async (t) => {
+    const a = await t.get<AssetDoc>(C.assets, id);
+    if (!a) return null;
+    if (onlyIfNone && a.textAreas?.length) return toImage(a);
+    t.update(C.assets, id, { textAreas: areas, updatedAt: now() });
+    return toImage({ ...a, textAreas: areas });
+  });
+}
+
+/** boxes that lie on the page (shares 0 to 1, a little room for rounding), at most eight */
+export function cleanTextAreas(v: unknown): Frac[] | null {
+  if (!Array.isArray(v) || v.length > 8) return null;
+  const out: Frac[] = [];
+  for (const b of v) {
+    const n = (k: string) => (b && typeof b[k] === 'number' && Number.isFinite(b[k]) ? Math.round(b[k] * 1e6) / 1e6 : NaN);
+    const f = { x: n('x'), y: n('y'), w: n('w'), h: n('h') };
+    if ([f.x, f.y, f.w, f.h].some(Number.isNaN) || f.w <= 0.01 || f.h <= 0.01 || f.x < -0.01 || f.y < -0.01 || f.x + f.w > 1.01 || f.y + f.h > 1.01) return null;
+    out.push(f);
+  }
+  return out;
+}
+
 /** the parts' colours that are real #RRGGBB colours, upper case */
 export function cleanTextColors(v: unknown): TextColors {
   const out: TextColors = {};
@@ -271,7 +301,7 @@ export async function fileKeyOfImage(file: string): Promise<string | null> {
 export async function listHomeWall(): Promise<ImageAsset[]> {
   const rows = await db.pick<AssetDoc>(
     C.assets,
-    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone', 'aspect', 'textColors'],
+    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone', 'aspect', 'textColors', 'textAreas'],
     ['workspaceId', '==', null],
     ['kind', '==', 'image'],
   );

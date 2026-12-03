@@ -20,6 +20,8 @@ export type WordingDoc = {
   page: { width_mm: number; height_mm: number };
   /** the box its texts were set in, in mm on that page */
   area: Box;
+  /** the same, apart, when its texts were set in several places (a title far above the rest) */
+  areas?: Box[];
   /** JSON text of its elements (the texts, and the decoration picture when there is one), in place on the page */
   elements: string;
   /** the template it was imported with */
@@ -51,6 +53,7 @@ export async function saveWording(input: {
   aspect: number;
   page: { width_mm: number; height_mm: number };
   area: Box;
+  areas?: Box[];
   elements: CanvasElement[];
   templateId: string | null;
 }): Promise<{ id: string; added: boolean }> {

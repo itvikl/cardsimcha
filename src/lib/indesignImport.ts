@@ -1,7 +1,7 @@
 import * as fontkit from 'fontkit';
 import sharp, { type OverlayOptions } from 'sharp';
 import { FIELD_LOCKS, LOCKED, PAGE_PRESETS, TREE_SWAP } from './canvas';
-import type { CanvasDoc, ImageElement, TextElement } from './types';
+import type { CanvasDoc, ImageElement, ShapeElement, TextElement } from './types';
 import { luminance } from './wordingFit';
 
 /**
@@ -74,6 +74,11 @@ export type Sticker = {
   height: number;
   places: StickerPlace[];
 };
+/**
+ * A shaded box under texts (a flat colour, often see-through, that InDesign exported as a picture): it belongs to the
+ * wording and goes on the card as a box of that colour, moving with the texts, not as a sticker.
+ */
+export type Panel = { place: StickerPlace; color: string; opacity: number; key: string };
 /** a sticker's longest side, in px */
 const MAX_STICKER = 2000;
 const LOGO_NAME = /לוגו|logo|סמל/i;
@@ -425,24 +430,17 @@ export class InDesignExport {
    */
   async stickers(): Promise<Sticker[]> {
     const base = this.blocks.find((b) => this.isPage(b));
+    // the shaded panels under the texts go with the wording, not with the stickers
+    const panels = new Set((await this.panels()).map((p) => p.key));
     const out = new Map<string, Sticker>();
     for (const b of this.blocks) {
       if (b === base) continue;
       const f = b.frame;
       if (f.w < 1 || f.h < 1 || this.isRule(b)) continue;
       for (const src of [f.bg, b.img]) {
-        if (!src) continue;
+        if (!src || panels.has(`${f.id}|${src}`)) continue;
         // the box turns about the frame's first corner, as it does in the editor; a mirrored frame reaches back from it
-        const lx = f.sx < 0 ? -f.w : 0;
-        const ly = f.sy < 0 ? -f.h : 0;
-        const rad = (f.rot * Math.PI) / 180;
-        const place: StickerPlace = {
-          x_mm: round((f.x + lx * Math.cos(rad) - ly * Math.sin(rad)) * MM),
-          y_mm: round((f.y + lx * Math.sin(rad) + ly * Math.cos(rad)) * MM),
-          w_mm: Math.max(1, round(f.w * MM)),
-          h_mm: Math.max(1, round(f.h * MM)),
-          rotation: f.rot,
-        };
+        const place = this.placeOf(f);
         const key = `${src}|${f.sx < 0}|${f.sy < 0}`;
         const had = out.get(key);
         if (had) {
@@ -570,6 +568,116 @@ export class InDesignExport {
   }
 
   /** where the texts stand on the page, in mm (the box round all of them): the background's text area */
+  /** a text's box on the page, in pt: round its lines, turned as its frame is */
+  private textBox(t: Text): { x0: number; y0: number; x1: number; y1: number } | null {
+    const pts: [number, number][] = [];
+    const rad = (t.frame.rot * Math.PI) / 180;
+    for (const l of t.lines) {
+      if (!l) continue;
+      for (const [x, y] of [
+        [l.x, l.y],
+        [l.x + l.width, l.y],
+        [l.x, l.y + l.style.size],
+        [l.x + l.width, l.y + l.style.size],
+      ])
+        pts.push([t.frame.x + x * Math.cos(rad) - y * Math.sin(rad), t.frame.y + x * Math.sin(rad) + y * Math.cos(rad)]);
+    }
+    if (!pts.length) return null;
+    return { x0: Math.min(...pts.map((p) => p[0])), y0: Math.min(...pts.map((p) => p[1])), x1: Math.max(...pts.map((p) => p[0])), y1: Math.max(...pts.map((p) => p[1])) };
+  }
+
+  /**
+   * Where the page's texts are, as areas: texts that touch or sit within about a line and a half of each other (and the
+   * shaded panels under them) are one area; a group set apart (a title far above the rest) is an area of its own. In mm,
+   * top to bottom.
+   */
+  textAreas(panels: Panel[] = []): { x_mm: number; y_mm: number; w_mm: number; h_mm: number }[] {
+    const items: { b: { x0: number; y0: number; x1: number; y1: number }; size: number }[] = [];
+    for (const t of this.texts) {
+      const b = this.textBox(t);
+      if (b) items.push({ b, size: t.style.size });
+    }
+    if (!items.length) return [];
+    for (const p of panels) items.push({ b: { x0: p.place.x_mm / MM, y0: p.place.y_mm / MM, x1: (p.place.x_mm + p.place.w_mm) / MM, y1: (p.place.y_mm + p.place.h_mm) / MM }, size: 0 });
+    const group = items.map((_, i) => i);
+    const find = (i: number): number => (group[i] === i ? i : (group[i] = find(group[i])));
+    for (let i = 0; i < items.length; i++)
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i];
+        const b = items[j];
+        const gap = 1.6 * Math.max(a.size, b.size);
+        const dx = Math.max(0, Math.max(a.b.x0, b.b.x0) - Math.min(a.b.x1, b.b.x1));
+        const dy = Math.max(0, Math.max(a.b.y0, b.b.y0) - Math.min(a.b.y1, b.b.y1));
+        if (dx <= gap && dy <= gap) group[find(i)] = find(j);
+      }
+    const boxes = new Map<number, { x0: number; y0: number; x1: number; y1: number; texts: number }>();
+    items.forEach((it, i) => {
+      const k = find(i);
+      const had = boxes.get(k);
+      boxes.set(k, had ? { x0: Math.min(had.x0, it.b.x0), y0: Math.min(had.y0, it.b.y0), x1: Math.max(had.x1, it.b.x1), y1: Math.max(had.y1, it.b.y1), texts: had.texts + (it.size ? 1 : 0) } : { ...it.b, texts: it.size ? 1 : 0 });
+    });
+    return [...boxes.values()]
+      .filter((b) => b.texts > 0)
+      .map((b) => {
+        const x0 = Math.max(0, b.x0);
+        const y0 = Math.max(0, b.y0);
+        const x1 = Math.min(this.pageW, b.x1);
+        const y1 = Math.min(this.pageH, b.y1);
+        return { x_mm: round(x0 * MM), y_mm: round(y0 * MM), w_mm: round((x1 - x0) * MM), h_mm: round((y1 - y0) * MM) };
+      })
+      .sort((a, b) => a.y_mm - b.y_mm);
+  }
+
+  private panelsFound?: Promise<Panel[]>;
+  /**
+   * The page's shaded panels: picture frames whose picture is one flat colour (see-through or not) and that lie under a
+   * text. Read once.
+   */
+  panels(): Promise<Panel[]> {
+    this.panelsFound ??= (async () => {
+      const base = this.blocks.find((b) => this.isPage(b));
+      const texts = this.texts.map((t) => this.textBox(t)).filter((b): b is NonNullable<typeof b> => !!b);
+      const out: Panel[] = [];
+      for (const b of this.blocks) {
+        if (b === base || this.isRule(b) || b.frame.w < 6 || b.frame.h < 6) continue;
+        const box = corners(b.frame);
+        const fx0 = b.frame.x + box.x0;
+        const fy0 = b.frame.y + box.y0;
+        const fx1 = b.frame.x + box.x1;
+        const fy1 = b.frame.y + box.y1;
+        const under = texts.some((t) => Math.min(fx1, t.x1) - Math.max(fx0, t.x0) > 0 && Math.min(fy1, t.y1) - Math.max(fy0, t.y0) > 0);
+        if (!under) continue;
+        for (const src of [b.frame.bg, b.img]) {
+          if (!src) continue;
+          const st = await sharp(this.picture(src)).stats().catch(() => null);
+          if (!st) continue;
+          const [r, g, bl, a] = st.channels;
+          // one colour (a little give for soft edges) and one see-through-ness: a box, not a picture
+          const flat = [r, g, bl].every((c) => c.stdev < 24) && (!a || (a.stdev < 8 && a.mean > 3));
+          if (!flat) continue;
+          const hex = '#' + [r, g, bl].map((c) => Math.round(c.mean).toString(16).padStart(2, '0')).join('').toUpperCase();
+          out.push({ place: this.placeOf(b.frame), color: hex, opacity: a ? Math.round((a.mean / 255) * 100) / 100 : 1, key: `${b.frame.id}|${src}` });
+        }
+      }
+      return out;
+    })();
+    return this.panelsFound;
+  }
+
+  /** where a frame stands on the card: its box turned about the frame's first corner; a mirrored frame reaches back from it */
+  private placeOf(f: Frame): StickerPlace {
+    const lx = f.sx < 0 ? -f.w : 0;
+    const ly = f.sy < 0 ? -f.h : 0;
+    const rad = (f.rot * Math.PI) / 180;
+    return {
+      x_mm: round((f.x + lx * Math.cos(rad) - ly * Math.sin(rad)) * MM),
+      y_mm: round((f.y + lx * Math.sin(rad) + ly * Math.cos(rad)) * MM),
+      w_mm: Math.max(1, round(f.w * MM)),
+      h_mm: Math.max(1, round(f.h * MM)),
+      rotation: f.rot,
+    };
+  }
+
   textArea(): { x_mm: number; y_mm: number; w_mm: number; h_mm: number } | null {
     const pts: [number, number][] = [];
     for (const t of this.texts) {
@@ -605,6 +713,8 @@ export class InDesignExport {
     stickers?: { assetId: string; places: StickerPlace[] }[];
     /** the drawing that goes with the texts (`decorLayer`), saved: over the stickers, under the texts */
     decorAssetId?: string;
+    /** the shaded panels under the texts (`panels()`): boxes that go with the wording, over the stickers, under the decoration */
+    panels?: Panel[];
   }) {
     const report: string[] = [];
     /** "family weight" of each font a text wants and neither the export nor the site has (it got a built-in font) */
@@ -612,6 +722,17 @@ export class InDesignExport {
     const images: ImageElement[] = (opts.stickers ?? []).flatMap((s) =>
       s.places.map((p) => ({ id: opts.newId(), type: 'image' as const, ...p, asset_id: s.assetId, locks: STICKER_LOCKS })),
     );
+    // the shaded panels: part of the wording, fixed under its texts
+    const panels: ShapeElement[] = (opts.panels ?? []).map((p) => ({
+      id: opts.newId(),
+      type: 'shape',
+      shape: 'rect',
+      ...p.place,
+      fill: { type: 'solid', color: p.color },
+      ...(p.opacity < 0.99 && { opacity: p.opacity }),
+      locks: LOCKED,
+      wording: true,
+    }));
     // the decoration covers the page and stays put: the customer never picks it up
     if (opts.decorAssetId)
       images.push({ id: opts.newId(), type: 'image', x_mm: 0, y_mm: 0, w_mm: this.page.width_mm, h_mm: this.page.height_mm, rotation: 0, asset_id: opts.decorAssetId, locks: LOCKED });
@@ -662,6 +783,7 @@ export class InDesignExport {
       };
     });
     const area = this.textArea();
+    const areas = this.textAreas(opts.panels);
     const canvas: CanvasDoc = {
       schema_version: 2,
       page: this.page,
@@ -673,8 +795,9 @@ export class InDesignExport {
           locks: BACKGROUND_LOCKS,
           swap_collection_id: TREE_SWAP,
           ...(area && { text_area: area }),
+          ...(areas.length > 1 && { text_areas: areas }),
         },
-        content: [...images, ...content],
+        content: [...images.filter((i) => i.asset_id !== opts.decorAssetId), ...panels, ...images.filter((i) => i.asset_id === opts.decorAssetId), ...content],
         overlay: [],
       },
     };

@@ -2,20 +2,23 @@ import type { CanvasDoc, CanvasElement, TextElement } from './types';
 import { colorForPart, partsOf, type TextColors } from './wordingParts';
 
 /**
- * Moving a card's wording onto another background. A background an import saved knows its text area (where the designer
- * set the texts) and its tone there (how light the picture is under the texts). When the background is swapped, the
- * wording (every text and the decoration drawn with them) moves from the old text area into the new one, scaled to fit
- * it, and each text takes the new background's colour for its part (header, body, footer: the admin sets them in the
- * library, an import takes the page's own), or, for a background without them, a colour that reads on it. Stickers stay
- * where they are. The customer may change a colour afterwards.
+ * Moving a card's wording onto another background. A background knows its text areas (where texts go on it: an import
+ * takes them from where the designer set the texts, the admin can draw them in the library) and its tone there (how light
+ * the picture is under the texts). When the background is swapped, the wording (every text, the decoration drawn with
+ * them, and the shaded panels under them) moves from the card's areas into the new background's, each group scaled to
+ * fit its area, and each text takes the new background's colour for its part (header, body, footer: the admin sets them
+ * in the library, an import takes the page's own), or, for a background without them, a colour that reads on it. Stickers
+ * stay where they are, unless they sit in the wording. The customer may change a colour afterwards.
  *
  * The editor does this when a background is picked, and the server does the same again when a customer's design is
  * saved (it never takes a customer's positions on trust), so both give the same card.
  */
 
 export type Box = { x_mm: number; y_mm: number; w_mm: number; h_mm: number };
+/** a box as shares of the page (0 to 1): a background's areas, so they fit any page of its shape */
+export type Frac = { x: number; y: number; w: number; h: number };
 /** what a background knows about where its texts go */
-export type BackgroundInfo = { textArea?: Box | null; tone?: number | null; textColors?: TextColors | null };
+export type BackgroundInfo = { textArea?: Box | null; textAreas?: Frac[] | null; tone?: number | null; textColors?: TextColors | null };
 
 /** dark and light text, for a background the designer's colour doesn't read on */
 export const DARK_TEXT = '#1B1F1C';
@@ -38,55 +41,124 @@ export function readableColor(designColor: string, tone: number): string {
 }
 
 const round = (v: number) => Math.round(v * 100) / 100;
+const r4 = (v: number) => Math.round(v * 1e6) / 1e6;
 /** the least the new area's height shrinks the wording (its width always fits) */
 const MIN_HEIGHT_FIT = 0.85;
 /** how far round the wording (a share of its size, each side) a sticker still counts as part of it */
 const NEAR = 0.15;
 
+type Page = { width_mm: number; height_mm: number };
+const cx = (b: Box) => b.x_mm + b.w_mm / 2;
+const cy = (b: Box) => b.y_mm + b.h_mm / 2;
+const byTop = (a: Box, b: Box) => cy(a) - cy(b);
+
+/** the box round several boxes */
+export function unionBox(boxes: Box[]): Box {
+  const x0 = Math.min(...boxes.map((b) => b.x_mm));
+  const y0 = Math.min(...boxes.map((b) => b.y_mm));
+  const x1 = Math.max(...boxes.map((b) => b.x_mm + b.w_mm));
+  const y1 = Math.max(...boxes.map((b) => b.y_mm + b.h_mm));
+  return { x_mm: round(x0), y_mm: round(y0), w_mm: round(x1 - x0), h_mm: round(y1 - y0) };
+}
+
+/** a background's text areas in mm on a page of this size: its drawn areas, else its one area from before */
+export function areasOn(info: BackgroundInfo | undefined | null, p: Page): Box[] {
+  if (info?.textAreas?.length)
+    return info.textAreas.map((f) => ({ x_mm: round(f.x * p.width_mm), y_mm: round(f.y * p.height_mm), w_mm: round(f.w * p.width_mm), h_mm: round(f.h * p.height_mm) }));
+  return info?.textArea ? [info.textArea] : [];
+}
+
+/** boxes in mm as shares of the page */
+export const toFracs = (boxes: Box[], p: Page): Frac[] =>
+  boxes.map((b) => ({ x: r4(b.x_mm / p.width_mm), y: r4(b.y_mm / p.height_mm), w: r4(b.w_mm / p.width_mm), h: r4(b.h_mm / p.height_mm) }));
+
+/** where a card's wording is now: its own areas (one picture can carry several pages, each set elsewhere), else its background's */
+export function cardAreas(doc: CanvasDoc, from: BackgroundInfo | undefined): Box[] {
+  const bg = doc.layers.background;
+  if (bg.text_areas?.length) return bg.text_areas;
+  if (bg.text_area) return [bg.text_area];
+  return areasOn(from, doc.page);
+}
+
+/** a group of the wording that moves together: from its area on the card into one area of the new background */
+type Move = { from: Box; to: Box; s: number };
+
 /**
- * The card with its wording moved from the `from` background's text area to the `to` one's, and its texts recoloured
- * for `to`'s tone. `isDecor` says which pictures are the decoration drawn with the texts (they move with them). Nothing
- * changes where a background doesn't know its text area (a plain library picture), or its tone.
+ * Pairs the card's areas with the new background's, top to bottom. From one area into several, the wording goes into the
+ * largest; from several into as many or more, each takes the next one down. From more areas than the background has, the
+ * largest go (top to bottom) and the small ones left over (a label in a corner) stay where they are.
+ */
+function pairAreas(src: Box[], tgt: Box[]): Move[] {
+  const a = src.filter((b) => b.w_mm > 0 && b.h_mm > 0).sort(byTop);
+  const b = tgt.filter((x) => x.w_mm > 0 && x.h_mm > 0).sort(byTop);
+  if (!a.length || !b.length) return [];
+  const size = (x: Box) => x.w_mm * x.h_mm;
+  const pairs: [Box, Box][] = [];
+  const stay: Box[] = [];
+  if (a.length === 1) pairs.push([a[0], b.reduce((m, x) => (size(x) > size(m) ? x : m))]);
+  else {
+    const going = new Set([...a].sort((x, y) => size(y) - size(x)).slice(0, b.length));
+    a.filter((x) => going.has(x)).forEach((x, i) => pairs.push([x, b[i]]));
+    stay.push(...a.filter((x) => !going.has(x)));
+  }
+  // an area that stays is a move to where it is: its texts keep their place (and still take the new colours)
+  const still = stay.map((x) => ({ from: x, to: x, s: 1 }));
+  // the wording must fit the new area's width; its height may run past it a little (an area is only as tall as the
+  // designer's own wording was, and the page around it is usually free), so the height shrinks it to 85% at most
+  return [...pairs.map(([from, to]) => ({ from, to, s: Math.min(to.w_mm / from.w_mm, Math.max(to.h_mm / from.h_mm, MIN_HEIGHT_FIT)) })), ...still];
+}
+
+/**
+ * The card with its wording moved from its text areas (the card's own, else the `from` background's) to the `to`
+ * background's, and its texts recoloured for `to`. `isDecor` says which pictures are the decoration drawn with the texts
+ * (they move with them). Nothing moves where either side doesn't know its text areas (a plain library picture), and
+ * nothing is recoloured where `to` has no colours and no tone.
  */
 export function fitWording(doc: CanvasDoc, from: BackgroundInfo | undefined, to: BackgroundInfo | undefined, isDecor: (assetId: string) => boolean): CanvasDoc {
-  // where the wording is now: this card's own area (one picture can carry several pages, each set elsewhere), else the old background's
-  const a = doc.layers.background.text_area ?? from?.textArea;
-  const b = to?.textArea;
-  const move = !!(a && b && a.w_mm > 0 && a.h_mm > 0);
-  // the wording must fit the new area's width; its height may run past it a little (a background's text area is only as
-  // tall as the designer's own wording was, and the page around it is usually free), so the height shrinks it to 85% at most
-  const s = move ? Math.min(b!.w_mm / a!.w_mm, Math.max(b!.h_mm / a!.h_mm, MIN_HEIGHT_FIT)) : 1;
-  const ax = move ? a!.x_mm + a!.w_mm / 2 : 0;
-  const ay = move ? a!.y_mm + a!.h_mm / 2 : 0;
-  const bx = move ? b!.x_mm + b!.w_mm / 2 : 0;
-  const by = move ? b!.y_mm + b!.h_mm / 2 : 0;
-  const at = (x: number, y: number) => ({ x_mm: round(bx + (x - ax) * s), y_mm: round(by + (y - ay) * s) });
+  const moves = pairAreas(cardAreas(doc, from), areasOn(to, doc.page));
   const tone = typeof to?.tone === 'number' ? to.tone : null;
   // the background's own colours, by the part each text is in
   const palette = to?.textColors && Object.values(to.textColors).some(Boolean) ? to.textColors : null;
   const parts = palette ? partsOf([...doc.layers.content, ...doc.layers.overlay].filter((e): e is TextElement => e.type === 'text')) : null;
-  // a sticker in or just round the wording (rings under the names, an ornament between its parts) goes with it; one
-  // further out (a corner) stays where it is
-  const padX = move ? a!.w_mm * NEAR : 0;
-  const padY = move ? a!.h_mm * NEAR : 0;
-  const withWording = (e: CanvasElement & { h_mm: number }) => {
-    if (!move) return false;
-    const cx = e.x_mm + e.w_mm / 2;
-    const cy = e.y_mm + e.h_mm / 2;
-    return cx >= a!.x_mm - padX && cx <= a!.x_mm + a!.w_mm + padX && cy >= a!.y_mm - padY && cy <= a!.y_mm + a!.h_mm + padY;
+  if (!moves.length && tone === null && !palette) return doc;
+
+  // which group takes an element: the one whose area its middle is in (or just round), else the nearest; the decoration
+  // drawn over the whole page goes with the largest. A sticker goes only when it sits in or just round an area.
+  const largest = moves.reduce((m, x, i) => (x.from.w_mm * x.from.h_mm > moves[m].from.w_mm * moves[m].from.h_mm ? i : m), 0);
+  const inArea = (x: number, y: number) =>
+    moves.findIndex(({ from: a }) => {
+      const px = a.w_mm * NEAR;
+      const py = a.h_mm * NEAR;
+      return x >= a.x_mm - px && x <= a.x_mm + a.w_mm + px && y >= a.y_mm - py && y <= a.y_mm + a.h_mm + py;
+    });
+  const nearest = (x: number, y: number) =>
+    moves.reduce((m, mv, i) => (Math.hypot(cx(mv.from) - x, cy(mv.from) - y) < Math.hypot(cx(moves[m].from) - x, cy(moves[m].from) - y) ? i : m), 0);
+  const moveOf = (e: CanvasElement): Move | null => {
+    if (!moves.length) return null;
+    if (e.type === 'image' && isDecor(e.asset_id)) return moves[largest];
+    const h = e.type === 'text' ? e.font.size_pt * 0.3528 * Math.max(1, e.text.split('\n').length) : e.h_mm;
+    const x = e.x_mm + e.w_mm / 2;
+    const y = e.y_mm + h / 2;
+    const i = inArea(x, y);
+    if (i >= 0) return moves[i];
+    // a sticker (or a shape of the card's own) away from the wording stays; a text or a panel of the wording goes with its nearest area
+    if (e.type === 'image' || (e.type === 'shape' && !e.wording)) return null;
+    return moves[nearest(x, y)];
   };
+  const at = (m: Move, x: number, y: number) => ({ x_mm: round(cx(m.to) + (x - cx(m.from)) * m.s), y_mm: round(cy(m.to) + (y - cy(m.from)) * m.s) });
 
   const one = (e: CanvasElement): CanvasElement => {
+    const m = moveOf(e);
     if (e.type === 'text') {
       let t: TextElement = e;
-      if (move) {
+      if (m) {
         t = {
           ...t,
-          ...at(t.x_mm, t.y_mm),
-          w_mm: round(t.w_mm * s),
-          font: { ...t.font, size_pt: round(t.font.size_pt * s) },
-          ...(t.design_size !== undefined && { design_size: round(t.design_size * s) }),
-          ...(t.stroke && { stroke: { ...t.stroke, width_mm: round(t.stroke.width_mm * s) } }),
+          ...at(m, t.x_mm, t.y_mm),
+          w_mm: round(t.w_mm * m.s),
+          font: { ...t.font, size_pt: round(t.font.size_pt * m.s) },
+          ...(t.design_size !== undefined && { design_size: round(t.design_size * m.s) }),
+          ...(t.stroke && { stroke: { ...t.stroke, width_mm: round(t.stroke.width_mm * m.s) } }),
         };
       }
       const own = palette ? colorForPart(palette, parts!.get(t.id)) : undefined;
@@ -94,13 +166,18 @@ export function fitWording(doc: CanvasDoc, from: BackgroundInfo | undefined, to:
       else if (tone !== null) t = { ...t, font: { ...t.font, color: readableColor(t.design_color ?? t.font.color, tone) } };
       return t;
     }
-    if (move && e.type === 'image' && (isDecor(e.asset_id) || withWording(e))) return { ...e, ...at(e.x_mm, e.y_mm), w_mm: round(e.w_mm * s), h_mm: round(e.h_mm * s) };
-    return e;
+    if (!m) return e;
+    const moved = { ...e, ...at(m, e.x_mm, e.y_mm), w_mm: round(e.w_mm * m.s), h_mm: round(e.h_mm * m.s) };
+    if (moved.type === 'shape' && moved.corner_radius_mm !== undefined) moved.corner_radius_mm = round(moved.corner_radius_mm * m.s);
+    return moved;
   };
-  if (!move && tone === null && !palette) return doc;
-  // the card's area is now where its wording landed, so the next swap moves it from there
-  const background = move
-    ? { ...doc.layers.background, text_area: { x_mm: round(bx - (a!.w_mm * s) / 2), y_mm: round(by - (a!.h_mm * s) / 2), w_mm: round(a!.w_mm * s), h_mm: round(a!.h_mm * s) } }
-    : doc.layers.background;
+
+  // the card's areas are now where its wording landed, so the next swap moves it from there
+  let background = doc.layers.background;
+  if (moves.length) {
+    const landed = moves.map((m) => ({ x_mm: round(cx(m.to) - (m.from.w_mm * m.s) / 2), y_mm: round(cy(m.to) - (m.from.h_mm * m.s) / 2), w_mm: round(m.from.w_mm * m.s), h_mm: round(m.from.h_mm * m.s) }));
+    const { text_areas: _old, ...rest } = background;
+    background = { ...rest, text_area: unionBox(landed), ...(landed.length > 1 && { text_areas: landed }) };
+  }
   return { ...doc, layers: { background, content: doc.layers.content.map(one), overlay: doc.layers.overlay.map(one) } };
 }

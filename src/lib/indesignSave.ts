@@ -3,7 +3,7 @@ import { unzipSync } from 'fflate';
 import { createExtractorFromData } from 'node-unrar-js';
 import { addFont, fontFileKey, listFonts } from './data/fonts';
 import { newId, stableId } from './data/ids';
-import { addImage, aspectOf, assetFileKey, createCategory, getImage, listCategories, refileImage, setImageTextColors, type AssetRole } from './data/library';
+import { addImage, aspectOf, assetFileKey, createCategory, getImage, listCategories, refileImage, setImageTextAreas, setImageTextColors, type AssetRole } from './data/library';
 import { createTemplate } from './data/projects';
 import { saveWording } from './data/wordings';
 import { files } from './files';
@@ -12,7 +12,7 @@ import { BUILTIN_FONTS } from './fonts';
 import { ExportError, InDesignExport, exportFiles, exportPages, type Sticker } from './indesignImport';
 import type { Audience } from './categories';
 import { validateDoc } from './canvas';
-import type { Box } from './wordingFit';
+import { toFracs, type Box } from './wordingFit';
 import { colorsOfTexts } from './wordingParts';
 import type { TextElement } from './types';
 
@@ -154,10 +154,15 @@ export async function importInDesign(
     const decorAssetId = decor
       ? (await savePicture({ ...decor, ext: 'png', mime: 'image/png' }, await folderId(FOLDERS.decor), `${name} · עיטורים`, { places, role: 'decor', aspect })).id
       : undefined;
-    const built = page.build({ assetId, newId, stickers, decorAssetId, available: (family, weight) => have.has(`${family}|${weight}`) || builtin(family, weight) });
+    // the shaded boxes under the texts: part of the wording
+    const panels = await page.panels();
+    const built = page.build({ assetId, newId, stickers, decorAssetId, panels, available: (family, weight) => have.has(`${family}|${weight}`) || builtin(family, weight) });
     built.missingFonts.forEach((f) => missingFonts.add(f));
     const canvas = validateDoc(built.canvas);
     if (!canvas) throw new ExportError(`לא הצלחנו לבנות תבנית מעמוד ${i + 1}`);
+    // the background's text areas (each group of texts set apart is one), as shares of the page; areas the admin drew stay
+    const areas = page.textAreas(panels);
+    if (areas.length) await setImageTextAreas(assetId, toFracs(areas, canvas.page), true);
     // the background's text colours: the designer's own on this page, per part (colours the admin set stay)
     await setImageTextColors(assetId, colorsOfTexts(canvas.layers.content.filter((e): e is TextElement => e.type === 'text')), true);
     const result = await createTemplate({
@@ -172,8 +177,8 @@ export async function importInDesign(
     ids.push(result.id);
     // the page's texts, with their decoration, as one wording in the library: filed where the template is
     if (textArea) {
-      const wordingEls = canvas.layers.content.filter((e) => e.type === 'text' || (e.type === 'image' && e.asset_id === decorAssetId));
-      const w = await saveWording({ name, places, aspect, page: canvas.page, area: textArea, elements: wordingEls, templateId: result.id });
+      const wordingEls = canvas.layers.content.filter((e) => e.type === 'text' || (e.type === 'shape' && e.wording) || (e.type === 'image' && e.asset_id === decorAssetId));
+      const w = await saveWording({ name, places, aspect, page: canvas.page, area: textArea, ...(areas.length > 1 && { areas }), elements: wordingEls, templateId: result.id });
       if (w.added) wordings++;
     }
     texts += canvas.layers.content.length;

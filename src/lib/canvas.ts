@@ -1,4 +1,4 @@
-import { fitWording, type Box } from './wordingFit';
+import { fitWording, type Box, type Frac } from './wordingFit';
 import type { TextColors } from './wordingParts';
 import type { BackgroundLayer, CanvasDoc, CanvasElement, Feature, Field, Fill, LayerName, Locks, TextElement, WordingPart } from './types';
 
@@ -184,17 +184,19 @@ const MASKS = ['circle', 'rounded', 'arch'];
  * so the whole doc is refused rather than quietly losing it.
  */
 function common(e: Record<string, unknown>) {
-  const out: { group?: string; hidden?: true; pinned?: true; part?: WordingPart } = {};
+  const out: { group?: string; hidden?: true; pinned?: true; part?: WordingPart; wording?: true } = {};
   const bad =
     (e.group !== undefined && !isId(e.group)) ||
     (e.hidden !== undefined && !isBool(e.hidden)) ||
     (e.pinned !== undefined && !isBool(e.pinned)) ||
-    (e.part !== undefined && !PARTS.includes(e.part as string));
+    (e.part !== undefined && !PARTS.includes(e.part as string)) ||
+    (e.wording !== undefined && !isBool(e.wording));
   if (!bad) {
     if (e.group !== undefined) out.group = e.group as string;
     if (e.hidden) out.hidden = true;
     if (e.pinned) out.pinned = true;
     if (e.part !== undefined) out.part = e.part as WordingPart;
+    if (e.wording) out.wording = true;
   }
   return { out, bad };
 }
@@ -327,12 +329,24 @@ function background(v: unknown): BackgroundLayer | null {
     if (i.colorOverride !== undefined && !isColor(i.colorOverride)) return null;
     image = { asset_id: i.asset_id, fit: i.fit, ...(i.colorOverride !== undefined && { colorOverride: i.colorOverride as string }) };
   }
-  let text_area: BackgroundLayer['text_area'];
-  if (b.text_area !== undefined) {
-    const a = b.text_area as Record<string, unknown> | null;
+  const box = (v: unknown): NonNullable<BackgroundLayer['text_area']> | null => {
+    const a = v as Record<string, unknown> | null;
     const ok = (k: string) => typeof a?.[k] === 'number' && Number.isFinite(a[k] as number);
     if (!a || !['x_mm', 'y_mm', 'w_mm', 'h_mm'].every(ok) || (a.w_mm as number) <= 0 || (a.h_mm as number) <= 0) return null;
-    text_area = { x_mm: a.x_mm as number, y_mm: a.y_mm as number, w_mm: a.w_mm as number, h_mm: a.h_mm as number };
+    return { x_mm: a.x_mm as number, y_mm: a.y_mm as number, w_mm: a.w_mm as number, h_mm: a.h_mm as number };
+  };
+  let text_area: BackgroundLayer['text_area'];
+  if (b.text_area !== undefined) {
+    text_area = box(b.text_area) ?? undefined;
+    if (!text_area) return null;
+  }
+  // a wording set in several places (a title on top, the rest below): each area apart
+  let text_areas: BackgroundLayer['text_areas'];
+  if (b.text_areas !== undefined) {
+    if (!Array.isArray(b.text_areas) || b.text_areas.length > 8) return null;
+    const list = b.text_areas.map(box);
+    if (list.some((x) => !x)) return null;
+    text_areas = list as NonNullable<BackgroundLayer['text_areas']>;
   }
   return {
     fill: fl,
@@ -341,6 +355,7 @@ function background(v: unknown): BackgroundLayer | null {
     ...(f && { field: f }),
     ...(b.swap_collection_id !== undefined && { swap_collection_id: b.swap_collection_id as string }),
     ...(text_area && { text_area }),
+    ...(text_areas?.length && { text_areas }),
   };
 }
 
@@ -416,7 +431,7 @@ export function applyEdits(
   stored: CanvasDoc,
   incoming: unknown,
   actor: Actor,
-  assets: { id: string; categoryId: string; inTree?: boolean; sticker?: boolean; role?: string; textArea?: Box; tone?: number; textColors?: TextColors }[] = [],
+  assets: { id: string; categoryId: string; inTree?: boolean; sticker?: boolean; role?: string; textArea?: Box; tone?: number; textColors?: TextColors; textAreas?: Frac[] }[] = [],
 ): CanvasDoc | null {
   if (actor === 'author') return validateDoc(incoming);
   const inc = incoming as { layers?: Record<string, unknown> } | null;

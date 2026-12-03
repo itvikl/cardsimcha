@@ -1,5 +1,5 @@
 import type { CanvasDoc, CanvasElement, TextElement, WordingPart } from './types';
-import { fitWording, type Box } from './wordingFit';
+import { cardAreas, fitWording, toFracs, unionBox, type BackgroundInfo, type Box } from './wordingFit';
 import { uid } from './uid';
 import { PART_NAMES, partsOf, type TextColors } from './wordingParts';
 
@@ -13,7 +13,7 @@ export { PART_NAMES, partsOf };
  */
 
 /** what a wording brings: its texts (and its decoration) in place on its page, and the box they were set in */
-export type WordingSource = { page: { width_mm: number; height_mm: number }; area: Box; elements: CanvasElement[] };
+export type WordingSource = { page: { width_mm: number; height_mm: number }; area: Box; areas?: Box[]; elements: CanvasElement[] };
 
 const textsOf = (els: CanvasElement[]) => els.filter((e): e is TextElement => e.type === 'text');
 /** the name a filled-in detail is known by */
@@ -28,7 +28,7 @@ export function wordingParts(elements: CanvasElement[]): WordingPart[] {
 export function swapWording(
   doc: CanvasDoc,
   wording: WordingSource,
-  opts: { part?: WordingPart; tone?: number | null; textColors?: TextColors | null; isDecor: (assetId: string) => boolean },
+  opts: { part?: WordingPart; tone?: number | null; textColors?: TextColors | null; background?: BackgroundInfo | null; isDecor: (assetId: string) => boolean },
 ): CanvasDoc | { error: string } {
   const { part, isDecor } = opts;
   const all = [...doc.layers.content, ...doc.layers.overlay];
@@ -37,28 +37,28 @@ export function swapWording(
   const newParts = partsOf(textsOf(wording.elements));
 
   // what comes in: the whole wording (its texts and decoration), or one part's texts
+  // the wording's own drawing: its decoration picture and the shaded panels under its texts
+  const drawn = (e: CanvasElement) => (e.type === 'image' && isDecor(e.asset_id)) || (e.type === 'shape' && !!e.wording);
   const incoming = wording.elements
-    .filter((e) => (part ? e.type === 'text' && newParts.get(e.id) === part : e.type === 'text' || (e.type === 'image' && isDecor(e.asset_id))))
+    .filter((e) => (part ? e.type === 'text' && newParts.get(e.id) === part : e.type === 'text' || drawn(e)))
     // each text knows its part from here on, so its colour (and a later part swap) goes by it
     .map((e) => (e.type === 'text' ? { ...e, part: newParts.get(e.id) } : e));
   if (!incoming.some((e) => e.type === 'text')) return { error: part ? `בנוסח הזה אין ${PART_NAMES[part]}` : 'בנוסח הזה אין טקסטים' };
 
-  // where it goes: the card's own text area, else where the wording's area falls on this page
+  // where it goes: the card's own text areas (else its background's), else where the wording's areas fall on this page
   const sx = doc.page.width_mm / wording.page.width_mm;
   const sy = doc.page.height_mm / wording.page.height_mm;
-  const target: Box = doc.layers.background.text_area ?? {
-    x_mm: wording.area.x_mm * sx,
-    y_mm: wording.area.y_mm * sy,
-    w_mm: wording.area.w_mm * sx,
-    h_mm: wording.area.h_mm * sy,
-  };
-  // moved and recoloured as a background swap does it: from the wording's area into the target, for the card's tone
+  const own = wording.areas?.length ? wording.areas : [wording.area];
+  const onCard = cardAreas(doc, opts.background ?? undefined);
+  const target: Box[] = onCard.length ? onCard : own.map((a) => ({ x_mm: a.x_mm * sx, y_mm: a.y_mm * sy, w_mm: a.w_mm * sx, h_mm: a.h_mm * sy }));
+  // moved and recoloured as a background swap does it: from the wording's areas into the card's, for the card's background
   const staged: CanvasDoc = {
     schema_version: 2,
     page: doc.page,
-    layers: { background: { ...doc.layers.background, text_area: wording.area }, content: incoming, overlay: [] },
+    layers: { background: { ...doc.layers.background, text_area: unionBox(own), text_areas: own.length > 1 ? own : undefined }, content: incoming, overlay: [] },
   };
-  const fitted = fitWording(staged, undefined, { textArea: target, tone: opts.tone ?? null, textColors: opts.textColors }, isDecor);
+  if (!staged.layers.background.text_areas) delete staged.layers.background.text_areas;
+  const fitted = fitWording(staged, undefined, { textAreas: toFracs(target, doc.page), tone: opts.tone ?? null, textColors: opts.textColors }, isDecor);
 
   // the details the customer filled in, by name
   const filled = new Map(cardTexts.filter((t) => fieldKey(t)).map((t) => [fieldKey(t), t.text]));
@@ -68,8 +68,8 @@ export function swapWording(
     return { ...e, id: uid(), ...(keep !== undefined && fieldKey(e) && { text: keep }) };
   });
 
-  // what goes: every text and the decoration, or that part's texts
-  const goes = (e: CanvasElement) => (part ? e.type === 'text' && cardParts.get(e.id) === part : e.type === 'text' || (e.type === 'image' && isDecor(e.asset_id)));
+  // what goes: every text and the wording's drawing, or that part's texts
+  const goes = (e: CanvasElement) => (part ? e.type === 'text' && cardParts.get(e.id) === part : e.type === 'text' || drawn(e));
   // the card's own texts keep the part they had, so the next part swap finds them
   const marked = (e: CanvasElement): CanvasElement => (e.type === 'text' && !e.part && cardParts.has(e.id) ? { ...e, part: cardParts.get(e.id) } : e);
   // the new texts take the place of the first one they replace (stickers above the wording stay above it)
@@ -82,10 +82,16 @@ export function swapWording(
   return {
     ...doc,
     layers: {
-      // a whole new wording sits where it landed; one part leaves the area as it was
-      background: { ...doc.layers.background, text_area: part ? target : fitted.layers.background.text_area },
+      // a whole new wording sits where it landed; one part leaves the areas as they were
+      background: part ? { ...doc.layers.background, text_area: doc.layers.background.text_area ?? unionBox(target) } : withAreas(doc.layers.background, fitted.layers.background),
       content,
       overlay,
     },
   };
+}
+
+/** the card's background with the areas the wording landed in */
+function withAreas(bg: CanvasDoc['layers']['background'], landed: CanvasDoc['layers']['background']): CanvasDoc['layers']['background'] {
+  const { text_areas: _old, ...rest } = bg;
+  return { ...rest, ...(landed.text_area && { text_area: landed.text_area }), ...(landed.text_areas?.length && { text_areas: landed.text_areas }) };
 }

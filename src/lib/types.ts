@@ -23,6 +23,8 @@ export type ImageAsset = {
   tone?: number;
   /** the page shape it is made for (width over height); missing: any shape */
   aspect?: number;
+  /** a background's text areas, as shares of the page (0 to 1): where texts go on it */
+  textAreas?: { x: number; y: number; w: number; h: number }[];
   /** a background's text colours per wording part: a wording moved onto it takes them (see wordingFit.ts) */
   textColors?: { header?: string; body?: string; footer?: string };
 };
@@ -88,6 +90,8 @@ type Base = {
   pinned?: boolean;
   /** the wording part this element belongs to */
   part?: WordingPart;
+  /** drawn with the wording (a shaded panel under its texts): it moves with the texts and goes when the wording is swapped */
+  wording?: true;
 };
 
 export type TextElement = Base & {
@@ -165,6 +169,8 @@ export type BackgroundLayer = {
   swap_collection_id?: string;
   /** where this card's wording sits on its background, in mm: it moves from here when the background is swapped */
   text_area?: { x_mm: number; y_mm: number; w_mm: number; h_mm: number };
+  /** the same, apart, when the wording is set in several places (a title on top, the rest below); `text_area` is round them all */
+  text_areas?: { x_mm: number; y_mm: number; w_mm: number; h_mm: number }[];
 };
 
 export type CanvasDoc = {
