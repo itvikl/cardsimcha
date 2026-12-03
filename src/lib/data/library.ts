@@ -72,6 +72,7 @@ const toImage = (a: AssetDoc): ImageAsset => ({
   ...(a.role && { role: a.role }),
   ...(a.textArea && { textArea: a.textArea }),
   ...(typeof a.tone === 'number' && { tone: a.tone }),
+  ...(typeof a.aspect === 'number' && { aspect: a.aspect }),
 });
 
 const oldestFirst = (a: { createdAt: string }, b: { createdAt: string }) => a.createdAt.localeCompare(b.createdAt);
@@ -88,7 +89,7 @@ export async function listCategories(): Promise<Category[]> {
 export async function listImages(): Promise<ImageAsset[]> {
   const rows = await db.pick<AssetDoc>(
     C.assets,
-    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone'],
+    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone', 'aspect'],
     ['workspaceId', '==', null],
     ['kind', '==', 'image'],
   );
@@ -203,6 +204,21 @@ export async function renameImage(id: string, name: string): Promise<ImageAsset 
   });
 }
 
+/**
+ * What a picture is in the library: a background (made for its own proportions, unless it already knows its page shape)
+ * or a sticker (any shape). Null when it is missing.
+ */
+export async function setImageRole(id: string, role: 'background' | 'sticker'): Promise<ImageAsset | null> {
+  return db.tx(async (t) => {
+    const a = await t.get<AssetDoc>(C.assets, id);
+    if (!a) return null;
+    const patch: Partial<AssetDoc> = { role, updatedAt: now() };
+    if (role === 'background' && a.aspect === undefined && a.width > 0 && a.height > 0) patch.aspect = Math.round((a.width / a.height) * 10000) / 10000;
+    t.update(C.assets, id, patch);
+    return toImage({ ...a, ...patch });
+  });
+}
+
 /** returns the file key to remove, or null if missing */
 export async function deleteImage(id: string): Promise<string | null> {
   return db.tx(async (t) => {
@@ -225,7 +241,7 @@ export async function fileKeyOfImage(file: string): Promise<string | null> {
 export async function listHomeWall(): Promise<ImageAsset[]> {
   const rows = await db.pick<AssetDoc>(
     C.assets,
-    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone'],
+    ['collectionId', 'name', 'fileKey', 'width', 'height', 'createdAt', 'homeWallAt', 'role', 'textArea', 'tone', 'aspect'],
     ['workspaceId', '==', null],
     ['kind', '==', 'image'],
   );

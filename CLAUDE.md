@@ -73,7 +73,9 @@ Backup of the old `editor-port`-format `v2_` data (2026-11-23): on Zvi's PC unde
 - Tried with both exports on the dev copy: the swap keeps the texts, decoration and stickers.
 - **Wording follows the background** (`src/lib/wordingFit.ts`): on a swap the texts and the decoration move from the card's `background.text_area` into the new background's `textArea`, scaled to fit, and each text takes its design colour, or dark or light, whichever reads on the new background's `tone`. The editor does it on the swap, and `applyEdits` redoes it on the server for a customer (it never trusts the client's positions). A plain picture without a text area moves nothing.
 - **Each imported page's texts are saved as a wording** (`src/lib/data/wordings.ts`, collection `wordings`, `GET /api/wordings` for admins): the text elements and the decoration in place, the area they were set in, the page shape, filed on the import's places. A re-import refiles it instead of duplicating it.
-- **Next:** the admin library page with tabs for רקעים / נוסחים / מדבקות (each wording drawn on a blank page), then the customer's wording and sticker panels.
+- **Customers add stickers** (props filed on the card's places or above) from the editor's look tab; the server keeps only offered ones, with sticker locks.
+- **Admin library page `/library`** (2026-12-03, on `dev`): tabs רקעים / נוסחים / מדבקות / לא ממוינות, filtered by tree place and page shape. Wordings are drawn on a blank page with their text area marked. Backgrounds and stickers are uploaded one by one, filed on the tree at upload (required). "לא ממוינות" sorts the old folders' pictures into background or sticker. The old folder page stays at `/categories`.
+- **Next:** the customer's wording panel (swap the whole wording or one part).
 
 ### Build order
 

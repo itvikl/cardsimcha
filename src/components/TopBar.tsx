@@ -25,7 +25,7 @@ export function TopBar() {
   const links = admin
     ? [
         { href: '/tree', label: 'עץ הקטגוריות' },
-        { href: '/categories', label: 'ספריית תמונות' },
+        { href: '/library', label: 'ספרייה' },
         { href: '/', label: 'תבניות' },
         { href: '/fonts', label: 'פונטים' },
         { href: '/carousel', label: 'קרוסלה' },

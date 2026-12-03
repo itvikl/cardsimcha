@@ -75,3 +75,21 @@ export async function listWordings(): Promise<Wording[]> {
   const rows = await db.find<WordingDoc>(C.wordings, ['workspaceId', '==', null]);
   return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(toWording);
 }
+
+/** renames a wording; false when it is missing */
+export async function renameWording(id: string, name: string): Promise<boolean> {
+  return db.tx(async (t) => {
+    if (!(await t.get<WordingDoc>(C.wordings, id))) return false;
+    t.update(C.wordings, id, { name, updatedAt: now() });
+    return true;
+  });
+}
+
+/** takes a wording out of the library (cards that use its texts keep them); false when it is missing */
+export async function deleteWording(id: string): Promise<boolean> {
+  return db.tx(async (t) => {
+    if (!(await t.get<WordingDoc>(C.wordings, id))) return false;
+    t.delete(C.wordings, id);
+    return true;
+  });
+}

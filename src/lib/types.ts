@@ -21,6 +21,8 @@ export type ImageAsset = {
   textArea?: { x_mm: number; y_mm: number; w_mm: number; h_mm: number };
   /** how light the background is under its text area (0 black to 1 white) */
   tone?: number;
+  /** the page shape it is made for (width over height); missing: any shape */
+  aspect?: number;
 };
 
 // ---- card format v2 (docs/design/v2-foundation.md §4) ----------------------------------

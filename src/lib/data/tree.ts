@@ -285,6 +285,18 @@ export async function setAssetPlaces(assetIds: string | string[], topicIds: stri
   });
 }
 
+/** files a wording (נוסח) on these nodes, replacing where it was */
+export async function setWordingPlaces(id: string, topicIds: string[]): Promise<{ ok: true } | TreeError> {
+  return db.tx(async (t) => {
+    const ids = [...new Set(topicIds)];
+    if (!(await t.get(C.wordings, id))) return fail('הנוסח לא נמצא', 404);
+    const why = checkPlaces(await allTopics(t), ids);
+    if (why) return why;
+    t.update(C.wordings, id, { places: ids, updatedAt: now() });
+    return { ok: true as const };
+  });
+}
+
 /** where each library image is filed: asset id → node ids */
 export async function assetPlaces(): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {};
