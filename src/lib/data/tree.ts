@@ -2,6 +2,7 @@ import type { Audience } from '../categories';
 import { aspectOf, isBackground, sameShape, type AssetDoc, type CollectionDoc } from './library';
 import { STAGE_FOLDER, type StageBackground } from '../stage';
 import type { TemplateDoc } from './projects';
+import { toWording, type Wording, type WordingDoc } from './wordings';
 import { newId } from './ids';
 import { C, db, now, type Reader, type Tx } from './store';
 import { allTopics, newTopic, type TopicDoc, type TopicLevel } from './topics';
@@ -402,6 +403,20 @@ export async function stickersFor(templateId: string): Promise<string[]> {
   if (!order.length) return [];
   const rows = await db.pick<Pick<AssetDoc, 'id' | 'role'>>(C.assets, ['role'], ['places', 'array-contains-any', order]);
   return [...new Set(rows.filter((r) => r.role === 'sticker').map((r) => r.id))];
+}
+
+/**
+ * The wordings (נוסחים) a template's customers may swap to: filed on its places or a node above them, made for its page
+ * shape. Newest first.
+ */
+export async function wordingsFor(templateId: string): Promise<Wording[]> {
+  const [{ order }, aspect] = await Promise.all([placesUp(templateId), templateAspect(templateId)]);
+  if (!order.length) return [];
+  const rows = await db.find<WordingDoc>(C.wordings, ['places', 'array-contains-any', order]);
+  return rows
+    .filter((w) => w.workspaceId === null && sameShape(w.aspect, aspect))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map(toWording);
 }
 
 /** the same backgrounds as `backgroundsFor`, in groups by the node each is filed on: the card's own place first, then up to the category */

@@ -83,6 +83,18 @@ export async function createUser(input: { email: string; name: string; passwordH
   });
 }
 
+/** A customer working without an account: an ordinary user with no email or password, and their workspace. */
+export async function createGuest(): Promise<User> {
+  const id = newId();
+  const at = now();
+  const user: UserDoc = { id, email: null, name: 'אורח', passwordHash: null, salt: null, platformRole: 'none', createdAt: at, updatedAt: at };
+  await db.tx(async (t) => {
+    t.set(C.users, id, user);
+    t.set(C.workspaces, personalWorkspaceId(id), personalWorkspace(id, user.name));
+  });
+  return toUser(user);
+}
+
 /**
  * The workspace a user's designs are saved in. A guest (no-login mode) has no document until
  * the first save, so the user document is created here too. Safe to call on every save.

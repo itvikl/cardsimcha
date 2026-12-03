@@ -8,6 +8,7 @@ import { migrateV1, toV2, type CanvasDocV1 } from '../src/lib/canvas-v1';
 import { DIVIDERS, newDivider } from '../src/lib/elements';
 import type { CanvasDoc, ImageElement, TextElement } from '../src/lib/types';
 import { DARK_TEXT, fitWording, readableColor } from '../src/lib/wordingFit';
+import { partsOf, swapWording, wordingParts, type WordingSource } from '../src/lib/wordingSwap';
 
 let n = 0;
 function test(name: string, fn: () => void) {
@@ -493,6 +494,73 @@ test('customer: adds an offered sticker (with sticker locks); one not offered, o
   const without = clone(out);
   without.layers.content = without.layers.content.filter((e) => e.id !== 'cake');
   assert.equal(findElement(applyEdits(out, without, 'customer', assets)!, 'cake'), null);
+});
+
+// a wording from the library: three texts and its decoration, set in a 50 mm box at the top corner of an A4 page
+function libraryWording(): WordingSource {
+  const t = (id: string, y: number, label: string): TextElement => ({ id, type: 'text', x_mm: 10, y_mm: y, w_mm: 50, rotation: 0, text: id, align: 'center', locks: FIELD_LOCKS, field: { label }, font: { family: 'Heebo', weight: 400, size_pt: 10, color: '#F5D27A' }, design_color: '#F5D27A', design_size: 10 });
+  return {
+    page: { width_mm: 210, height_mm: 297 },
+    area: { x_mm: 10, y_mm: 10, w_mm: 50, h_mm: 50 },
+    elements: [
+      { id: 'wdec', type: 'image', x_mm: 0, y_mm: 0, w_mm: 210, h_mm: 297, rotation: 0, asset_id: 'a-dec2', locks: LOCKED } as ImageElement,
+      t('w1', 10, 'top'),
+      t('w2', 30, 'ברכה'),
+      t('w3', 50, 'חתימה'),
+    ],
+  };
+}
+const decorToo = (id: string) => id === 'a-dec' || id === 'a-dec2';
+const cardWithArea = () => {
+  const d = imported();
+  d.layers.background.text_area = { x_mm: 20, y_mm: 20, w_mm: 100, h_mm: 100 };
+  (d.layers.content[2] as TextElement).text = 'דנה';
+  return d;
+};
+
+test("wording swap: the whole wording comes in, fitted to the card's area and recoloured; filled details stay", () => {
+  const out = swapWording(cardWithArea(), libraryWording(), { tone: 0.9, isDecor: decorToo });
+  assert.ok(!('error' in out));
+  const texts = out.layers.content.filter((e): e is TextElement => e.type === 'text');
+  assert.equal(texts.length, 3);
+  // twice the size, centred on the card's area: 70 + (10 - 35) * 2 = 20
+  assert.deepEqual([texts[0].x_mm, texts[0].y_mm, texts[0].w_mm, texts[0].font.size_pt], [20, 20, 100, 20]);
+  assert.equal(texts[0].text, 'דנה');
+  assert.equal(texts[1].text, 'w2');
+  assert.equal(texts[0].font.color, DARK_TEXT);
+  assert.deepEqual(texts.map((t) => t.part), ['header', 'body', 'footer']);
+  // the old texts and decoration went, the sticker stayed, the new decoration came
+  assert.equal(findElement(out, 'top'), null);
+  assert.equal(findElement(out, 'decor'), null);
+  assert.ok(findElement(out, 'sticker'));
+  assert.equal(out.layers.content.filter((e) => e.type === 'image' && e.asset_id === 'a-dec2').length, 1);
+  assert.deepEqual(out.layers.background.text_area, { x_mm: 20, y_mm: 20, w_mm: 100, h_mm: 100 });
+  assert.ok(validateDoc(out));
+});
+
+test("wording swap: one part swaps only that part, and the card's other texts are marked with theirs", () => {
+  const out = swapWording(cardWithArea(), libraryWording(), { part: 'header', tone: null, isDecor: decorToo });
+  assert.ok(!('error' in out));
+  const texts = out.layers.content.filter((e): e is TextElement => e.type === 'text');
+  assert.deepEqual(texts.map((t) => [t.text, t.part]), [['דנה', 'header'], ['bottom', 'body']]);
+  assert.equal(findElement(out, 'top'), null);
+  assert.ok(findElement(out, 'decor'));
+  assert.equal(texts[0].font.color, '#F5D27A');
+  // a part the wording doesn't have is refused
+  const two = libraryWording();
+  two.elements = two.elements.slice(0, 3);
+  assert.deepEqual(wordingParts(two.elements), ['header', 'body']);
+  assert.ok('error' in swapWording(cardWithArea(), two, { part: 'footer', isDecor: decorToo }));
+});
+
+test('wording parts: a small line over the title and the title lines are the header; the signature is the footer', () => {
+  const t = (id: string, y: number, size: number): TextElement => ({ id, type: 'text', x_mm: 10, y_mm: y, w_mm: 100, rotation: 0, text: id, align: 'center', locks: FIELD_LOCKS, font: { family: 'Heebo', weight: 400, size_pt: size, color: '#000000' } });
+  const shabbat = [t('bsd', 10, 8), t('title', 20, 46), t('sub', 42, 20), t('blessing', 60, 12), t('love', 90, 12), t('family', 97, 18)];
+  const parts = partsOf(shabbat);
+  assert.deepEqual(shabbat.map((e) => parts.get(e.id)), ['header', 'header', 'header', 'body', 'footer', 'footer']);
+  // marked parts win over the guess
+  const marked = partsOf([{ ...shabbat[0], part: 'body' }, shabbat[1]]);
+  assert.deepEqual([...marked.entries()], [['bsd', 'body']]);
 });
 
 console.log(`\n${n} passed`);

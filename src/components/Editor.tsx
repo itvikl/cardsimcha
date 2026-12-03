@@ -27,6 +27,8 @@ import {
 } from '@/lib/canvas';
 import { uid } from '@/lib/uid';
 import { fitWording } from '@/lib/wordingFit';
+import { PART_NAMES, partsOf, wordingParts } from '@/lib/wordingSwap';
+import { WordingPage, type WordingLook } from './WordingPage';
 import { DIVIDERS, newDivider, newImage, newRect, newText, type DividerKind } from '@/lib/elements';
 import { arcBox, drawArc, hasArc } from '@/lib/arcText';
 import { describeChange, nameOf } from '@/lib/historyLabel';
@@ -352,7 +354,10 @@ export default function Editor({ id }: { id: string }) {
   /** the author's image libraries by topic (the occasion tree) or by folder */
   const [libMode, setLibMode] = useState<'topic' | 'folder'>('topic');
   /** the customer's open tab: the details, the look (background and pictures) or the assistant */
-  const [custTab, setCustTab] = useState<'text' | 'look' | 'ai'>('text');
+  const [custTab, setCustTab] = useState<'text' | 'wording' | 'look' | 'ai'>('text');
+  /** the wordings (נוסחים) this card's customers may swap to, and one being swapped in */
+  const [wordings, setWordings] = useState<(WordingLook & { id: string })[]>([]);
+  const [wordingBusy, setWordingBusy] = useState(false);
   /** the backgrounds this card's place in the occasion tree offers (its places and the nodes above them) */
   const [treeBg, setTreeBg] = useState<Set<string>>(() => new Set());
   /** the stickers (props) this card's customers may add: filed on its template's places */
@@ -385,9 +390,10 @@ export default function Editor({ id }: { id: string }) {
       try {
         const [pRes, lRes] = await Promise.all([fetch(`/api/projects/${id}`), fetch('/api/library')]);
         if (!pRes.ok) throw new Error(pRes.status === 404 ? 'העיצוב לא נמצא' : 'טעינת העיצוב נכשלה');
-        const p: Project & { canManage: boolean; canAgent: boolean; treeBackgrounds?: string[]; treeBackgroundGroups?: BackgroundGroup[]; stageBackgrounds?: StageBackground[]; stickers?: string[] } = await pRes.json();
+        const p: Project & { canManage: boolean; canAgent: boolean; treeBackgrounds?: string[]; treeBackgroundGroups?: BackgroundGroup[]; stageBackgrounds?: StageBackground[]; stickers?: string[]; wordings?: (WordingLook & { id: string })[] } = await pRes.json();
         setTreeBg(new Set(p.treeBackgrounds ?? []));
         setStickerIds(p.stickers ?? []);
+        setWordings(p.wordings ?? []);
         setTreeGroups(p.treeBackgroundGroups ?? []);
         setStageExtra(p.stageBackgrounds ?? []);
         setCanManage(p.canManage);
@@ -601,6 +607,7 @@ export default function Editor({ id }: { id: string }) {
   const found = doc && selectedId ? findElement(doc, selectedId) : null;
   const selected = found?.el ?? null;
   const assetById = useMemo(() => new Map(library.images.map((i) => [i.id, i])), [library.images]);
+  const wordingFiles = useMemo(() => new Map(library.images.map((i) => [i.id, uploadUrl(i)])), [library.images]);
 
   /**
    * The background picture swapped: the wording (texts and their decoration) moves into the new background's text area,
@@ -651,6 +658,48 @@ export default function Editor({ id }: { id: string }) {
       const el: ImageElement = { ...newImage(d, asset), w_mm: w, h_mm: h, x_mm: (d.page.width_mm - w) / 2, y_mm: (d.page.height_mm - h) / 2, locks: CUSTOMER_STICKER_LOCKS };
       return { ...d, layers: { ...d.layers, content: [...d.layers.content, el] } };
     });
+
+  /**
+   * Swaps the card's wording, whole or one part, for one its template offers. The server makes the new card and saves it
+   * (a customer's save can't add texts), so the unsaved edits go first, and the undo history starts again from the swap:
+   * going back is choosing the earlier wording from the same list.
+   */
+  const swapToWording = async (wordingId: string, part?: keyof typeof PART_NAMES) => {
+    setWordingBusy(true);
+    try {
+      if (save !== 'saved' && docRef.current) {
+        const r = await fetch(`/api/projects/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ canvas: docRef.current, name: nameRef.current || 'עיצוב ללא שם' }),
+        });
+        if (!r.ok) throw new Error('השמירה נכשלה. בדקו את החיבור ונסו שוב.');
+      }
+      const res = await fetch(`/api/projects/${id}/wording`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ wordingId, part }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'לא הצלחנו להחליף את הנוסח');
+      pastRef.current = [];
+      futureRef.current = [];
+      lastMerge.current = null;
+      labelRef.current = part ? `החלפת ה${PART_NAMES[part]}` : 'החלפת הנוסח';
+      docRef.current = d.canvas;
+      setDoc(d.canvas);
+      setActiveField(null);
+      setSelectedId(null);
+      // saved already; saving again makes the preview picture
+      setSave('dirty');
+      bump((n) => n + 1);
+      push(part ? `ה${PART_NAMES[part]} הוחלף` : 'הנוסח הוחלף', 'success');
+    } catch (e) {
+      push((e as Error).message, 'error');
+    } finally {
+      setWordingBusy(false);
+    }
+  };
 
   // ---- selections of several elements (ported from feature/business-ads) -----------------------
   /** everything selected, the panel's element first */
@@ -1020,8 +1069,11 @@ export default function Editor({ id }: { id: string }) {
   const stickerOptions = stickerIds.map((id) => assetById.get(id)).filter((a): a is ImageAsset => !!a);
   const placedStickers = elements.filter((e): e is ImageElement => e.type === 'image' && e.locks.delete && !e.locks.content && assetById.get(e.asset_id)?.role === 'sticker');
   const bgChoice = bg.locks.content || bg.locks.style || allows(bg, 'fill');
+  /** the parts the card's wording has, so a part is offered only where the card has one to swap */
+  const cardParts = new Set(partsOf(elements.filter((e): e is TextElement => e.type === 'text')).values());
   const custTabs = [
     { id: 'text' as const, label: 'פרטים', show: textFields.length > 0 },
+    { id: 'wording' as const, label: 'נוסח', show: wordings.length > 0 },
     { id: 'look' as const, label: 'רקע ותמונות', show: bgChoice || swappables.length > 0 || shapeFields.length > 0 || stickerOptions.length + placedStickers.length > 0 },
     { id: 'ai' as const, label: 'עוזר AI', show: canAgent && (textFields.length > 0 || swappables.length > 0 || bgChoice) },
   ].filter((x) => x.show);
@@ -1748,6 +1800,32 @@ export default function Editor({ id }: { id: string }) {
                     {x.label}
                   </button>
                 ))}
+              </div>
+            )}
+            {openTab === 'wording' && (
+              <div className="field field-card wording-panel" style={{ order: -1 }}>
+                <span className="field-label">נוסחים לכרטיס הזה</span>
+                <span className="status">אפשר להחליף את כל הנוסח, או רק חלק ממנו. מה שכבר מילאתם בשדות באותו שם נשאר.</span>
+                {wordings.map((w) => {
+                  const parts = wordingParts(w.elements).filter((p) => cardParts.has(p));
+                  return (
+                    <div key={w.id} className="wording-option">
+                      <WordingPage wording={w} files={wordingFiles} className="wording-face" crop />
+                      <strong>{w.name}</strong>
+                      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                        <button type="button" className="btn small primary" disabled={wordingBusy} onClick={() => swapToWording(w.id)}>
+                          כל הנוסח
+                        </button>
+                        {parts.length > 1 &&
+                          parts.map((p) => (
+                            <button key={p} type="button" className="btn small" disabled={wordingBusy} onClick={() => swapToWording(w.id, p)}>
+                              רק ה{PART_NAMES[p]}
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
             {openTab === 'ai' && (

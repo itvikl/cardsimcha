@@ -2,13 +2,13 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CanvasDoc, Category, ImageAsset } from '@/lib/types';
+import type { Category, ImageAsset } from '@/lib/types';
 import type { Wording } from '@/lib/data/wordings';
 import type { TreeNode } from '@/lib/data/tree';
 import { useMe } from '@/components/Auth';
 import { PlaceChips, PlacePicker, sameIds, useTreeData } from '@/components/PlacePicker';
 import { STAGE_FOLDER } from '@/lib/stage';
-import { renderDoc } from '@/lib/renderDoc';
+import { WordingPage } from '@/components/WordingPage';
 
 /**
  * The library a template is built from, in three parts: רקעים (a clean page picture with a text area), נוסחים (the
@@ -462,53 +462,4 @@ function Library() {
       )}
     </main>
   );
-}
-
-/** a wording drawn on a blank page of its own size, with its text area marked */
-function WordingPage({ wording: w, files }: { wording: Wording; files: Map<string, string> }) {
-  const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let live = true;
-    const doc: CanvasDoc = {
-      schema_version: 2,
-      page: w.page,
-      layers: {
-        background: { fill: { type: 'solid', color: '#FFFFFF' }, locks: { content: true, transform: true, delete: true, style: true } },
-        content: w.elements,
-        overlay: [],
-      },
-    };
-    queue(() => renderDoc(doc, { files, width: 480, type: 'image/png' }))
-      .then((url) => live && setSrc(url))
-      .catch(() => live && setFailed(true));
-    return () => {
-      live = false;
-    };
-  }, [w, files]);
-  const a = w.area;
-  return (
-    <div className="img lib-page" style={{ aspectRatio: `${w.page.width_mm} / ${w.page.height_mm}` }}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {src ? <img src={src} alt={w.name} /> : <span className="status">{failed ? 'לא הצלחנו לצייר' : 'מצייר…'}</span>}
-      <span
-        className="lib-area"
-        aria-hidden
-        style={{
-          left: `${(a.x_mm / w.page.width_mm) * 100}%`,
-          top: `${(a.y_mm / w.page.height_mm) * 100}%`,
-          width: `${(a.w_mm / w.page.width_mm) * 100}%`,
-          height: `${(a.h_mm / w.page.height_mm) * 100}%`,
-        }}
-      />
-    </div>
-  );
-}
-
-/** wordings are drawn one at a time, so a long list doesn't load every font and picture at once */
-let tail: Promise<unknown> = Promise.resolve();
-function queue<T>(job: () => Promise<T>): Promise<T> {
-  const run = tail.then(job, job);
-  tail = run.catch(() => {});
-  return run;
 }

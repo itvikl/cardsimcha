@@ -1056,3 +1056,9 @@ label.field, .field { display: grid; gap: 6px; font-size: 14px; color: var(--mut
 .lib-tag.ok { background: var(--mint-soft); }
 .lib-tag.warn { background: #fdf0dc; }
 .view-switch .count { font-size: 12px; opacity: 0.7; }
+
+/* the customer's wording panel (נוסח tab) */
+.wording-panel { display: grid; gap: 12px; }
+.wording-option { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.wording-face { width: 100%; background: #fff; border-radius: 8px; border: 1px solid var(--line); }
+.wording-face > .status { position: absolute; inset: 0; display: grid; place-items: center; }

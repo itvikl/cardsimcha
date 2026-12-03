@@ -6,7 +6,7 @@ import { AGENT_ENABLED } from '@/lib/config';
 import { parseAudience } from '@/lib/topics';
 import { listImages } from '@/lib/data/library';
 import { deleteProject, getProject, updateProject, type ProjectPatch } from '@/lib/data/projects';
-import { backgroundGroupsFor, backgroundsFor, stageBackgroundsFor, stickersFor } from '@/lib/data/tree';
+import { backgroundGroupsFor, backgroundsFor, stageBackgroundsFor, stickersFor, wordingsFor } from '@/lib/data/tree';
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -36,6 +36,7 @@ export async function GET(_req: Request, { params }: Ctx) {
     treeBackgrounds: templateId ? await backgroundsFor(templateId) : [],
     treeBackgroundGroups: templateId ? await backgroundGroupsFor(templateId) : [],
     stickers: templateId ? await stickersFor(templateId) : [],
+    wordings: templateId ? await wordingsFor(templateId) : [],
     stageBackgrounds: await stageBackgroundsFor(templateId ?? null),
     canManage: canWrite(user, project) && project.kind === 'template',
     canAgent: AGENT_ENABLED && canWrite(user, project),

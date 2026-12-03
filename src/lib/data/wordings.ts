@@ -30,7 +30,7 @@ export type WordingDoc = {
 
 export type Wording = Omit<WordingDoc, 'elements' | 'workspaceId'> & { elements: CanvasElement[] };
 
-const toWording = (w: WordingDoc): Wording => {
+export const toWording = (w: WordingDoc): Wording => {
   const { elements, workspaceId: _ws, ...rest } = w;
   let els: CanvasElement[] = [];
   try {
@@ -92,4 +92,9 @@ export async function deleteWording(id: string): Promise<boolean> {
     t.delete(C.wordings, id);
     return true;
   });
+}
+
+export async function getWording(id: string): Promise<Wording | null> {
+  const w = await db.get<WordingDoc>(C.wordings, id);
+  return w && w.workspaceId === null ? toWording(w) : null;
 }
