@@ -1,23 +1,46 @@
+# THIS BRANCH IS RETIRED (2026-12-02)
+
+Don't build on `editor-port`. Work on **`staging`** (`git fetch && git checkout staging`) and read its CLAUDE.md first.
+
+- On 2026-11-23 the team decided to stay on **Firebase** (Firestore + Cloud Storage). Postgres, Prisma, S3 and the AWS CDK (`infra/`) are gone on `staging`.
+- This branch's code still uses Postgres/Prisma and **does not match the live `v2_` Firestore data**. Don't run its scripts or app against Firebase.
+- Everything pushed here (up to 2f4bdaa) is already in `staging`. Move unpushed work onto `staging` and port data access to `src/lib/data/` (store.ts and the repositories).
+
 # סטודיו עיצוב
 
-אפליקציית Next.js ליצירת עיצובים מקטגוריות ותמונות. השלב הנוכחי: ניהול קטגוריות ותמונות ועורך ידני (בלי AI).
+אפליקציית Next.js ליצירת עיצובים מקטגוריות ותמונות. בענף הזה (`editor-port`, מתוך `new-design`) הנתונים ב-Postgres, פורמט הכרטיס הוא v2 (שלוש שכבות ונעילות), והעורך כולל את הכלים מ-`feature/business-ads`.
 
-## הרצה
+## הרצה מקומית (הענף הזה)
+
+צריך Node 22 ו-Docker Desktop פועל.
 
 ```
-npm install
-npm run dev      # http://localhost:3000
+git fetch && git checkout editor-port
+npm install                      # מריץ גם prisma generate
+npm run db:up                    # Postgres 16 + pgvector ב-localhost:5433
+npm run db:deploy                # מריץ את המיגרציות שב-prisma/migrations
+echo AUTH_DISABLED=true >> .env.local   # פיתוח בלבד: כפתור "מצב ניהול" בלי הרשמה
+npm run dev                      # http://localhost:3000
 ```
 
-הנתונים נשמרים מקומית בתיקייה `data/` (קובץ `db.json` ותיקיית `uploads/`). התיקייה לא נכנסת ל-git.
+**נתונים:** מסד חדש מתחיל ריק. כדי להעתיק אליו את מה שיש היום (קטגוריות, תמונות, תבניות, עיצובים ומשתמשים, כרטיסים בפורמט הישן מומרים ל-v2):
 
-### Postgres ו-Docker (v2, בבנייה)
+```
+npm run migrate:postgres                  # מ-Firestore ו-Cloud Storage (קריאה בלבד), עם FIREBASE_SERVICE_ACCOUNT_FILE או התחברות gcloud
+npm run migrate:postgres -- --from local  # מ-data/db.json ו-data/uploads
+```
 
-לפי [מסמך התכנון](docs/design/v2-foundation.he.md). צריך Docker Desktop פועל.
+הסקריפט כותב רק ל-Postgres המקומי ול-`data/files/`, ואפשר להריץ אותו שוב. הוא לא מעתיק עדיין את הנתונים העסקיים (ערכות מותג, קטלוג, מנויים).
+
+**מה עוד לא עובד בענף הזה:** הקבצים של הדלת העסקית, ההורדות מהשרת (PDF, GIF, סרטון, ZIP), נוסחים ורקעים בתוך כרטיס פרטי, כניסה בלי הרשמה, זמני שבת וסקריפטי ה-`seed:*` חנו ב-[legacy/business-ads/](legacy/business-ads/README.md) עד שיועברו ל-Postgres ול-v2. החלקים שמתוארים בהמשך הקובץ ומשתמשים בהם עובדים כרגע רק ב-`feature/business-ads`.
+
+### Postgres ו-Docker
+
+לפי [מסמך התכנון](docs/design/v2-foundation.md).
 
 ```
 npm run db:up        # Postgres 16 + pgvector ב-localhost:5433
-npm run db:migrate   # מריץ את המיגרציות שב-prisma/migrations
+npm run db:migrate   # יוצר מיגרציה חדשה אחרי שינוי בסכמה (פיתוח)
 npm run db:smoke     # בדיקה שהחיבור עובד
 npm run db:studio    # צפייה בטבלאות בדפדפן
 npm run db:down      # עצירה (הנתונים נשמרים ב-volume)
