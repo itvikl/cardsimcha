@@ -1,4 +1,4 @@
-import type { CanvasDoc, CanvasElement, TextElement } from './types';
+import type { CanvasDoc, CanvasElement, TextElement, WordingPart } from './types';
 import { colorForPart, partsOf, type TextColors } from './wordingParts';
 
 /**
@@ -15,8 +15,11 @@ import { colorForPart, partsOf, type TextColors } from './wordingParts';
  */
 
 export type Box = { x_mm: number; y_mm: number; w_mm: number; h_mm: number };
-/** a box as shares of the page (0 to 1): a background's areas, so they fit any page of its shape */
-export type Frac = { x: number; y: number; w: number; h: number };
+/** a box as shares of the page (0 to 1): a background's areas, so they fit any page of its shape; `part` is the part of
+ * the wording the area is for (none: any, or all of it) */
+export type Frac = { x: number; y: number; w: number; h: number; part?: WordingPart };
+/** a background's area in mm, with the part it is for */
+export type Area = Box & { part?: WordingPart };
 /** what a background knows about where its texts go */
 export type BackgroundInfo = { textArea?: Box | null; textAreas?: Frac[] | null; tone?: number | null; textColors?: TextColors | null };
 
@@ -62,15 +65,37 @@ export function unionBox(boxes: Box[]): Box {
 }
 
 /** a background's text areas in mm on a page of this size: its drawn areas, else its one area from before */
-export function areasOn(info: BackgroundInfo | undefined | null, p: Page): Box[] {
+export function areasOn(info: BackgroundInfo | undefined | null, p: Page): Area[] {
   if (info?.textAreas?.length)
-    return info.textAreas.map((f) => ({ x_mm: round(f.x * p.width_mm), y_mm: round(f.y * p.height_mm), w_mm: round(f.w * p.width_mm), h_mm: round(f.h * p.height_mm) }));
+    return info.textAreas.map((f) => ({
+      x_mm: round(f.x * p.width_mm),
+      y_mm: round(f.y * p.height_mm),
+      w_mm: round(f.w * p.width_mm),
+      h_mm: round(f.h * p.height_mm),
+      ...(f.part && { part: f.part }),
+    }));
   return info?.textArea ? [info.textArea] : [];
 }
 
 /** boxes in mm as shares of the page */
-export const toFracs = (boxes: Box[], p: Page): Frac[] =>
-  boxes.map((b) => ({ x: r4(b.x_mm / p.width_mm), y: r4(b.y_mm / p.height_mm), w: r4(b.w_mm / p.width_mm), h: r4(b.h_mm / p.height_mm) }));
+export const toFracs = (boxes: Area[], p: Page): Frac[] =>
+  boxes.map((b) => ({ x: r4(b.x_mm / p.width_mm), y: r4(b.y_mm / p.height_mm), w: r4(b.w_mm / p.width_mm), h: r4(b.h_mm / p.height_mm), ...(b.part && { part: b.part }) }));
+
+/**
+ * Where a wording set in `src` goes on a background with these areas. Areas the admin gave a part each (a title area,
+ * a body area, a closing area) hold one wording between them: a wording set in one place goes over all of them, not
+ * into the largest alone. (Each part into its own area comes later.)
+ */
+export function targetsFor(src: Box[], tgt: Area[]): Box[] {
+  if (src.length === 1 && tgt.length > 1 && tgt.every((a) => a.part)) return [unionBox(tgt)];
+  return tgt;
+}
+
+/** how much a wording set in `src` is scaled to go into `tgt` (the most it shrinks, of its groups that move), or null */
+export function wordingScale(src: Box[], tgt: Area[]): number | null {
+  const moves = pairAreas(src, targetsFor(src, tgt)).filter((m) => m.from !== m.to);
+  return moves.length ? Math.min(...moves.map((m) => m.s)) : null;
+}
 
 /** where a card's wording is now: its own areas (one picture can carry several pages, each set elsewhere), else its background's */
 export function cardAreas(doc: CanvasDoc, from: BackgroundInfo | undefined): Box[] {
@@ -115,7 +140,8 @@ function pairAreas(src: Box[], tgt: Box[]): Move[] {
  * nothing is recoloured where `to` has no colours and no tone.
  */
 export function fitWording(doc: CanvasDoc, from: BackgroundInfo | undefined, to: BackgroundInfo | undefined, isDecor: (assetId: string) => boolean): CanvasDoc {
-  const moves = pairAreas(cardAreas(doc, from), areasOn(to, doc.page));
+  const src = cardAreas(doc, from);
+  const moves = pairAreas(src, targetsFor(src, areasOn(to, doc.page)));
   const tone = typeof to?.tone === 'number' ? to.tone : null;
   // the background's own colours, by the part each text is in
   const palette = to?.textColors && Object.values(to.textColors).some(Boolean) ? to.textColors : null;

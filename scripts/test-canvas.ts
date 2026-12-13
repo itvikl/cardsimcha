@@ -11,6 +11,7 @@ import { DARK_TEXT, fitWording, readableColor } from '../src/lib/wordingFit';
 import { partsOf, swapWording, wordingParts, type WordingSource } from '../src/lib/wordingSwap';
 import { colorsOfTexts } from '../src/lib/wordingParts';
 import { composeTemplate } from '../src/lib/composeTemplate';
+import { fitScore, labelAreas, shapeOf } from '../src/lib/wordingShape';
 
 let n = 0;
 function test(name: string, fn: () => void) {
@@ -660,6 +661,81 @@ test("a template from the library: the wording in the background's area and colo
   // a wording of another shape doesn't go on it
   const square = composeTemplate({ background: bg, wording: { ...libraryWording(), page: { width_mm: 200, height_mm: 200 }, aspect: 1 }, isDecor: decorToo });
   assert.ok('error' in square);
+});
+
+// a wording like the birthday card's: a wide two-line head, a narrower body, a wide signature
+function birthdayWording(): WordingSource & { aspect: number } {
+  const t = (id: string, y: number, size: number, text: string, w = 120): TextElement => ({
+    id, type: 'text', x_mm: (148 - w) / 2, y_mm: y, w_mm: w, rotation: 0, text, align: 'center', locks: FIELD_LOCKS, field: { label: id },
+    font: { family: 'Heebo', weight: 700, size_pt: size, color: '#8A6A40' }, design_size: size,
+  });
+  return {
+    page: { width_mm: 148, height_mm: 210 }, aspect: 148 / 210,
+    area: { x_mm: 14, y_mm: 30, w_mm: 120, h_mm: 80 },
+    elements: [
+      t('h1', 30, 36, 'מזל טוב!'),
+      t('h2', 46, 28, 'ליום הולדתך'),
+      t('b1', 66, 10, 'עד מאה ועשרים בבריאות, שמחה ונחת,\nושכל משאלות לבך יתמלאו לטובה', 44),
+      t('f1', 100, 16, 'באהבה רבה, מכל המשפחה'),
+    ],
+  };
+}
+
+test('text areas labelled by part hold one wording between them: it goes over all of them, not into the largest', () => {
+  const bg = { textAreas: [
+    { x: 0.2, y: 0.25, w: 0.6, h: 0.1, part: 'header' as const },
+    { x: 0.25, y: 0.37, w: 0.5, h: 0.3, part: 'body' as const },
+    { x: 0.2, y: 0.69, w: 0.6, h: 0.08, part: 'footer' as const },
+  ] };
+  const out = composeTemplate({ background: { id: 'a-v', categoryId: 'c', name: 'v', file: 'v', width: 148, height: 210, createdAt: '', role: 'background', aspect: 148 / 210, ...bg }, wording: birthdayWording(), isDecor: () => false });
+  assert.ok(!('error' in out));
+  const texts = out.layers.content.filter((e): e is TextElement => e.type === 'text');
+  // across the three areas (29.6 to 118.4mm wide): as wide as they are, 88.8 / 120 = 0.74 of its size, inside them
+  const head = texts.find((t) => t.field?.label === 'h1')!;
+  assert.equal(head.font.size_pt, 26.64);
+  for (const t of texts) assert.ok(t.x_mm >= 29.5 && t.x_mm + t.w_mm <= 118.5 && t.y_mm >= 52.5 && t.y_mm <= 161.7, `${t.field?.label} at ${t.x_mm},${t.y_mm}`);
+  // without parts the largest area alone takes it (the body's, 74mm wide): smaller, 74 / 120 of its size
+  const plain = composeTemplate({ background: { id: 'a-v', categoryId: 'c', name: 'v', file: 'v', width: 148, height: 210, createdAt: '', role: 'background', aspect: 148 / 210, textAreas: bg.textAreas.map(({ part: _p, ...f }) => f) }, wording: birthdayWording(), isDecor: () => false });
+  assert.ok(!('error' in plain));
+  assert.equal(plain.layers.content.find((e): e is TextElement => e.type === 'text' && e.field?.label === 'h1')!.font.size_pt, 22.2);
+});
+
+test("a wording's shape comes from its texts: a wide head and signature over a narrower body", () => {
+  const shape = shapeOf(birthdayWording().elements);
+  assert.deepEqual(shape.parts.map((p) => p.part), ['header', 'body', 'footer']);
+  const [head, body, foot] = shape.parts;
+  assert.ok(body.w < head.w - 0.15 && body.w < foot.w - 0.15, JSON.stringify(shape.parts.map((p) => p.w)));
+  assert.equal(shape.kind, 'hourglass');
+  assert.equal(body.lines, 2);
+  assert.ok(Math.abs(head.h + body.h + foot.h - 1) < 0.02);
+  assert.ok(shape.label.includes('ראש') && shape.label.includes('גוף'));
+  // even widths: a column
+  const column = shapeOf(birthdayWording().elements.map((e) => (e.type === 'text' ? { ...e, x_mm: 14, w_mm: 120, text: 'א'.repeat(200) } : e)));
+  assert.equal(column.kind, 'column');
+});
+
+test('an import labels an area that holds one part only; an area with several parts is for all of the wording', () => {
+  const texts = birthdayWording().elements.filter((e): e is TextElement => e.type === 'text');
+  const areas = [{ x_mm: 10, y_mm: 25, w_mm: 128, h_mm: 34 }, { x_mm: 10, y_mm: 62, w_mm: 128, h_mm: 50 }];
+  const labelled = labelAreas(areas, texts);
+  assert.equal(labelled[0].part, 'header');
+  assert.equal(labelled[1].part, undefined);
+  // one area: for all of it
+  assert.equal(labelAreas([areas[0]], texts)[0].part, undefined);
+});
+
+test('how well a wording fits: the size it comes out at against its designed size; no areas, as designed', () => {
+  const w = birthdayWording();
+  const page = emptyDoc(148, 210);
+  // an area as wide as its own: as designed
+  assert.equal(fitScore(page, w, { textAreas: [{ x: 14 / 148, y: 30 / 210, w: 120 / 148, h: 80 / 210 }] }), 1);
+  // a narrow column of half its width: half its size
+  assert.equal(fitScore(page, w, { textAreas: [{ x: 0.3, y: 0.2, w: 60 / 148, h: 0.6 }] }), 0.5);
+  // no areas anywhere: it keeps its place
+  assert.equal(fitScore(page, w, {}), 1);
+  // on an A4 card the same column fits as on A5: the score is against the page's size
+  const a4 = emptyDoc(210, 297);
+  assert.equal(fitScore(a4, w, { textAreas: [{ x: 0.3, y: 0.2, w: 60 / 148, h: 0.6 }] }), 0.5);
 });
 
 console.log(`\n${n} passed`);

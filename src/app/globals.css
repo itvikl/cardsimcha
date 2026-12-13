@@ -1109,3 +1109,20 @@ label.field, .field { display: grid; gap: 6px; font-size: 14px; color: var(--mut
 .ct-name { font-size: 12px; padding: 4px 6px; text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ct-warn { position: absolute; inset: auto 0 0 0; font-size: 11px; background: rgba(255, 244, 220, 0.92); color: #7a5200; padding: 2px 4px; }
 .ct-meta .row { gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* a text area's part (TextAreasEditor, library cards) */
+.ta-box.on { outline: 3px solid var(--part, #fff); outline-offset: 1px; }
+.ta-part { position: absolute; top: -11px; right: 8px; font-size: 11px; font-weight: 700; color: #fff; background: var(--part, #4A4036); border-radius: 999px; padding: 1px 8px; white-space: nowrap; pointer-events: none; }
+.ta-parts { gap: 6px; flex-wrap: wrap; align-items: center; }
+.ta-parts-label { font-weight: 700; font-size: 14px; }
+.lib-area-part { position: absolute; top: 2px; right: 2px; font-size: 10px; font-weight: 700; color: #fff; border-radius: 999px; padding: 0 6px; line-height: 16px; }
+.shape-glyph { flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 5px 4px; box-sizing: border-box; background: #fff; border: 1px solid #D8C7A8; border-radius: 3px; }
+.shape-glyph > span { display: block; border-radius: 2px; opacity: 0.8; }
+.lib-shape { display: flex; gap: 10px; align-items: center; font-size: 13px; }
+.lib-shape > span:last-child { display: grid; gap: 2px; }
+.lib-shape .status { font-size: 12px; }
+.ct-fit { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 3px 6px 5px; }
+.ct-fit[data-fit='good'] { color: #2E6B4A; }
+.ct-fit[data-fit='ok'] { color: #8A5A1F; }
+.ct-fit[data-fit='small'] { color: #8A3A2E; }
+.ct-pick.ct-small:not(.on) { opacity: 0.6; }

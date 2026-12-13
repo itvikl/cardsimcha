@@ -11,6 +11,9 @@ import { STAGE_FOLDER } from '@/lib/stage';
 import { WordingPage } from '@/components/WordingPage';
 import { TextAreasEditor } from '@/components/TextAreasEditor';
 import { ComposeTemplate } from '@/components/ComposeTemplate';
+import { ShapeGlyph } from '@/components/ShapeGlyph';
+import { areaPart } from '@/components/TextAreasEditor';
+import { shapeOf, type ShapeKind, type WordingShape } from '@/lib/wordingShape';
 import { DARK_TEXT, LIGHT_TEXT } from '@/lib/wordingFit';
 import { PART_NAMES } from '@/lib/wordingParts';
 import type { WordingPart } from '@/lib/types';
@@ -96,6 +99,8 @@ function Library() {
   const [error, setError] = useState('');
   const [node, setNode] = useState('');
   const [shape, setShape] = useState('');
+  /** the wordings tab's filter by the wording's shape */
+  const [kind, setKind] = useState<ShapeKind | ''>('');
   const [uploading, setUploading] = useState(0);
   /** files chosen for upload, waiting for where they are filed */
   const [pending, setPending] = useState<{ role: 'background' | 'sticker'; files: File[] } | null>(null);
@@ -174,11 +179,13 @@ function Library() {
     return true;
   };
   const placesOf = (i: ImageAsset) => places[i.id] ?? [];
+  /** each wording's shape, from its texts */
+  const shapes_ = useMemo(() => new Map<string, WordingShape>(wordings.map((w) => [w.id, shapeOf(w.elements, w.areas)])), [wordings]);
 
   const shown = {
     backgrounds: backgrounds.filter((i) => passes(placesOf(i), i.aspect)),
     stickers: stickers.filter((i) => passes(placesOf(i), i.aspect)),
-    wordings: wordings.filter((w) => passes(w.places, w.aspect)),
+    wordings: wordings.filter((w) => passes(w.places, w.aspect) && (!kind || shapes_.get(w.id)?.kind === kind)),
     unsorted: unsorted.filter((i) => passes(placesOf(i), undefined)),
   };
   const counts: Record<Tab, number> = { backgrounds: backgrounds.length, wordings: wordings.length, stickers: stickers.length, unsorted: unsorted.length };
@@ -260,7 +267,13 @@ function Library() {
         <img src={urlOf(img)} alt={img.name} loading="lazy" />
         {img.role === 'background' &&
           (img.textAreas ?? []).map((a, i) => (
-            <span key={i} className="lib-area lib-area-frost" aria-hidden style={{ left: `${a.x * 100}%`, top: `${a.y * 100}%`, width: `${a.w * 100}%`, height: `${a.h * 100}%` }} />
+            <span key={i} className="lib-area lib-area-frost" aria-hidden style={{ left: `${a.x * 100}%`, top: `${a.y * 100}%`, width: `${a.w * 100}%`, height: `${a.h * 100}%` }}>
+              {a.part && (
+                <span className="lib-area-part" style={{ background: areaPart(a.part).color }}>
+                  {areaPart(a.part).name}
+                </span>
+              )}
+            </span>
           ))}
       </div>
       <figcaption className="meta">
@@ -336,6 +349,7 @@ function Library() {
             {w.page.width_mm}×{w.page.height_mm} מ״מ
           </span>
         </span>
+        {shapes_.get(w.id) && <WordingShapeLine shape={shapes_.get(w.id)!} />}
         {tree && <PlaceChips nodes={tree.nodes} ids={w.places} />}
         <div className="row" style={{ gap: 6 }}>
           <button className="btn small" onClick={() => setPlacing({ kind: 'wording', items: [w] })} disabled={!tree}>
@@ -412,6 +426,19 @@ function Library() {
                   {k === ANY_SHAPE ? 'מתאים לכל צורה' : k}
                 </option>
               ))}
+            </select>
+          </label>
+        )}
+        {tab === 'wordings' && (
+          <label className="lib-filter">
+            מבנה הנוסח
+            <select value={kind} onChange={(e) => setKind(e.target.value as ShapeKind | '')}>
+              <option value="">כל המבנים</option>
+              <option value="hourglass">ראש וסיום רחבים, גוף צר</option>
+              <option value="column">עמודה אחידה</option>
+              <option value="wide-head">ראש רחב</option>
+              <option value="single">חלק אחד</option>
+              <option value="other">אחר</option>
             </select>
           </label>
         )}
@@ -580,5 +607,18 @@ function TextColorsEditor({ img, onSave }: { img: ImageAsset; onSave: (c: TextCo
         </div>
       )}
     </div>
+  );
+}
+
+/** a wording's shape, drawn and in words: how wide each part runs, and how much of the height it takes */
+function WordingShapeLine({ shape }: { shape: WordingShape }) {
+  return (
+    <span className="lib-shape" title={shape.parts.map((p) => `${PART_NAMES[p.part]}: רוחב ${Math.round(p.w * 100)}%, גובה ${Math.round(p.h * 100)}%, ${p.lines} שורות`).join(' · ')}>
+      <ShapeGlyph shape={shape} size={30} />
+      <span>
+        <strong>{shape.label}</strong>
+        <span className="status">{shape.parts.map((p) => `${PART_NAMES[p.part]} ${p.lines}`).join(' · ')} שורות</span>
+      </span>
+    </span>
   );
 }

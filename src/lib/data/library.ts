@@ -263,7 +263,8 @@ export function cleanTextAreas(v: unknown): Frac[] | null {
     const n = (k: string) => (b && typeof b[k] === 'number' && Number.isFinite(b[k]) ? Math.round(b[k] * 1e6) / 1e6 : NaN);
     const f = { x: n('x'), y: n('y'), w: n('w'), h: n('h') };
     if ([f.x, f.y, f.w, f.h].some(Number.isNaN) || f.w <= 0.01 || f.h <= 0.01 || f.x < -0.01 || f.y < -0.01 || f.x + f.w > 1.01 || f.y + f.h > 1.01) return null;
-    out.push(f);
+    const part = b.part;
+    out.push(part === 'header' || part === 'body' || part === 'footer' ? { ...f, part } : f);
   }
   return out;
 }

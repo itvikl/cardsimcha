@@ -9,6 +9,9 @@ import { PlaceChips, PlacePicker, type TreeData } from '@/components/PlacePicker
 import { WordingPage } from '@/components/WordingPage';
 import { composeTemplate } from '@/lib/composeTemplate';
 import { renderDoc } from '@/lib/renderDoc';
+import { emptyDoc } from '@/lib/canvas';
+import { fitScore, fitWords, GOOD_FIT, MIN_FIT, shapeOf } from '@/lib/wordingShape';
+import { ShapeGlyph } from '@/components/ShapeGlyph';
 
 /**
  * A new template from the library: the admin picks a background, a wording (נוסח) of the same page shape, and stickers,
@@ -49,7 +52,14 @@ export function ComposeTemplate({
 
   const [bgId, setBgId] = useState(first?.id ?? '');
   const bg = backgrounds.find((b) => b.id === bgId) ?? null;
-  const fits = useMemo(() => (bg ? wordings.filter((w) => sameShape(bg.aspect, w.aspect)) : []), [bg, wordings]);
+  // the wordings of the background's shape, best fit first: the size each comes out at in its text areas
+  const fits = useMemo(() => {
+    if (!bg) return [];
+    return wordings
+      .filter((w) => sameShape(bg.aspect, w.aspect))
+      .map((w) => ({ ...w, fit: fitScore(emptyDoc(w.page.width_mm, w.page.height_mm), w, bg), shape: shapeOf(w.elements, w.areas) }))
+      .sort((a, b) => b.fit - a.fit);
+  }, [bg, wordings]);
   const [wordingId, setWordingId] = useState('');
   const wording = fits.find((w) => w.id === wordingId) ?? null;
   const [stickerIds, setStickerIds] = useState<string[]>([]);
@@ -158,14 +168,28 @@ export function ComposeTemplate({
               ) : fits.length === 0 ? (
                 <p className="status">אין בספרייה נוסח בצורת הדף של הרקע הזה.</p>
               ) : (
+                <>
+                <p className="status">מסודרים לפי ההתאמה: הגודל שבו הנוסח ייצא באזורי הטקסט של הרקע, לעומת הגודל שהמעצב קבע לו. נוסח מתחת ל־{Math.round(MIN_FIT * 100)}% יוצא קטן מדי.</p>
                 <div className="ct-strip">
                   {fits.map((w) => (
-                    <button key={w.id} type="button" className={'ct-pick ct-wording' + (w.id === wordingId ? ' on' : '')} aria-pressed={w.id === wordingId} title={w.name} onClick={() => setWordingId(w.id)}>
+                    <button
+                      key={w.id}
+                      type="button"
+                      className={'ct-pick ct-wording' + (w.id === wordingId ? ' on' : '') + (w.fit < MIN_FIT ? ' ct-small' : '')}
+                      aria-pressed={w.id === wordingId}
+                      title={`${w.name} · ${w.shape.label}`}
+                      onClick={() => setWordingId(w.id)}
+                    >
                       <WordingPage wording={w} files={files} className="ct-wording-face" crop />
                       <span className="ct-name">{w.name}</span>
+                      <span className="ct-fit" data-fit={w.fit >= GOOD_FIT ? 'good' : w.fit >= MIN_FIT ? 'ok' : 'small'}>
+                        <ShapeGlyph shape={w.shape} size={16} />
+                        {Math.round(w.fit * 100)}% · {fitWords(w.fit)}
+                      </span>
                     </button>
                   ))}
                 </div>
+                </>
               )}
             </section>
             <section>

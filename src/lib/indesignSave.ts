@@ -13,6 +13,7 @@ import { ExportError, InDesignExport, exportFiles, exportPages, type Sticker } f
 import type { Audience } from './categories';
 import { validateDoc } from './canvas';
 import { toFracs, type Box } from './wordingFit';
+import { labelAreas } from './wordingShape';
 import { colorsOfTexts } from './wordingParts';
 import type { TextElement } from './types';
 
@@ -162,7 +163,9 @@ export async function importInDesign(
     if (!canvas) throw new ExportError(`לא הצלחנו לבנות תבנית מעמוד ${i + 1}`);
     // the background's text areas (each group of texts set apart is one), as shares of the page; areas the admin drew stay
     const areas = page.textAreas(panels);
-    if (areas.length) await setImageTextAreas(assetId, toFracs(areas, canvas.page), true);
+    // an area that holds one part only (a title set apart) is for that part
+    const pageTexts = canvas.layers.content.filter((e): e is TextElement => e.type === 'text');
+    if (areas.length) await setImageTextAreas(assetId, toFracs(labelAreas(areas, pageTexts), canvas.page), true);
     // the background's text colours: the designer's own on this page, per part (colours the admin set stay)
     await setImageTextColors(assetId, colorsOfTexts(canvas.layers.content.filter((e): e is TextElement => e.type === 'text')), true);
     const result = await createTemplate({

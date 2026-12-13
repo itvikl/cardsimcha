@@ -26,7 +26,8 @@ import {
   TREE_SWAP,
 } from '@/lib/canvas';
 import { uid } from '@/lib/uid';
-import { fitWording } from '@/lib/wordingFit';
+import { fitWording, type Box as MmBox } from '@/lib/wordingFit';
+import { fitScore, MIN_FIT } from '@/lib/wordingShape';
 import { PART_NAMES, partsOf, wordingParts } from '@/lib/wordingSwap';
 import { WordingPage, type WordingLook } from './WordingPage';
 import { DIVIDERS, newDivider, newImage, newRect, newText, type DividerKind } from '@/lib/elements';
@@ -356,7 +357,7 @@ export default function Editor({ id }: { id: string }) {
   /** the customer's open tab: the details, the look (background and pictures) or the assistant */
   const [custTab, setCustTab] = useState<'text' | 'wording' | 'look' | 'ai'>('text');
   /** the wordings (נוסחים) this card's customers may swap to, and one being swapped in */
-  const [wordings, setWordings] = useState<(WordingLook & { id: string })[]>([]);
+  const [wordings, setWordings] = useState<(WordingLook & { id: string; areas?: MmBox[] })[]>([]);
   const [wordingBusy, setWordingBusy] = useState(false);
   /** the backgrounds this card's place in the occasion tree offers (its places and the nodes above them) */
   const [treeBg, setTreeBg] = useState<Set<string>>(() => new Set());
@@ -390,7 +391,7 @@ export default function Editor({ id }: { id: string }) {
       try {
         const [pRes, lRes] = await Promise.all([fetch(`/api/projects/${id}`), fetch('/api/library')]);
         if (!pRes.ok) throw new Error(pRes.status === 404 ? 'העיצוב לא נמצא' : 'טעינת העיצוב נכשלה');
-        const p: Project & { canManage: boolean; canAgent: boolean; treeBackgrounds?: string[]; treeBackgroundGroups?: BackgroundGroup[]; stageBackgrounds?: StageBackground[]; stickers?: string[]; wordings?: (WordingLook & { id: string })[] } = await pRes.json();
+        const p: Project & { canManage: boolean; canAgent: boolean; treeBackgrounds?: string[]; treeBackgroundGroups?: BackgroundGroup[]; stageBackgrounds?: StageBackground[]; stickers?: string[]; wordings?: (WordingLook & { id: string; areas?: MmBox[] })[] } = await pRes.json();
         setTreeBg(new Set(p.treeBackgrounds ?? []));
         setStickerIds(p.stickers ?? []);
         setWordings(p.wordings ?? []);
@@ -1071,6 +1072,12 @@ export default function Editor({ id }: { id: string }) {
   const bgChoice = bg.locks.content || bg.locks.style || allows(bg, 'fill');
   /** the parts the card's wording has, so a part is offered only where the card has one to swap */
   const cardParts = new Set(partsOf(elements.filter((e): e is TextElement => e.type === 'text')).values());
+  /** the wordings offered, best fit first on the card's background now; those that would come out too small are left out */
+  const bgAsset = doc.layers.background.image ? assetById.get(doc.layers.background.image.asset_id) : undefined;
+  const scoredWordings = wordings.map((w) => ({ w, fit: fitScore(doc, w, bgAsset) })).sort((a, b) => b.fit - a.fit);
+  const fineWordings = scoredWordings.filter((x) => x.fit >= MIN_FIT);
+  // none fits well: the best few still, rather than an empty panel
+  const offeredWordings = (fineWordings.length ? fineWordings : scoredWordings.slice(0, 3)).map((x) => x.w);
   const custTabs = [
     { id: 'text' as const, label: 'פרטים', show: textFields.length > 0 },
     { id: 'wording' as const, label: 'נוסח', show: wordings.length > 0 },
@@ -1806,7 +1813,7 @@ export default function Editor({ id }: { id: string }) {
               <div className="field field-card wording-panel" style={{ order: -1 }}>
                 <span className="field-label">נוסחים לכרטיס הזה</span>
                 <span className="status">אפשר להחליף את כל הנוסח, או רק חלק ממנו. מה שכבר מילאתם בשדות באותו שם נשאר.</span>
-                {wordings.map((w) => {
+                {offeredWordings.map((w) => {
                   const parts = wordingParts(w.elements).filter((p) => cardParts.has(p));
                   return (
                     <div key={w.id} className="wording-option">

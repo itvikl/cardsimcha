@@ -24,7 +24,7 @@ export type ImageAsset = {
   /** the page shape it is made for (width over height); missing: any shape */
   aspect?: number;
   /** a background's text areas, as shares of the page (0 to 1): where texts go on it */
-  textAreas?: { x: number; y: number; w: number; h: number }[];
+  textAreas?: { x: number; y: number; w: number; h: number; part?: WordingPart }[];
   /** a background's text colours per wording part: a wording moved onto it takes them (see wordingFit.ts) */
   textColors?: { header?: string; body?: string; footer?: string };
 };
