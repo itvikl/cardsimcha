@@ -681,23 +681,61 @@ function birthdayWording(): WordingSource & { aspect: number } {
   };
 }
 
-test('text areas labelled by part hold one wording between them: it goes over all of them, not into the largest', () => {
-  const bg = { textAreas: [
-    { x: 0.2, y: 0.25, w: 0.6, h: 0.1, part: 'header' as const },
-    { x: 0.25, y: 0.37, w: 0.5, h: 0.3, part: 'body' as const },
-    { x: 0.2, y: 0.69, w: 0.6, h: 0.08, part: 'footer' as const },
-  ] };
-  const out = composeTemplate({ background: { id: 'a-v', categoryId: 'c', name: 'v', file: 'v', width: 148, height: 210, createdAt: '', role: 'background', aspect: 148 / 210, ...bg }, wording: birthdayWording(), isDecor: () => false });
+// the birthday wording's background, with an area for each part: a title area, a narrow body column, a closing line
+const partAreas = (bodyW: number) => [
+  { x: 0.2, y: 0.25, w: 0.6, h: 0.1, part: 'header' as const },
+  { x: 0.5 - bodyW / 2, y: 0.37, w: bodyW, h: 0.3, part: 'body' as const },
+  { x: 0.2, y: 0.69, w: 0.6, h: 0.08, part: 'footer' as const },
+];
+const partBg = (textAreas: { x: number; y: number; w: number; h: number; part?: 'header' | 'body' | 'footer' }[]) =>
+  ({ id: 'a-v', categoryId: 'c', name: 'v', file: 'v', width: 148, height: 210, createdAt: '', role: 'background' as const, aspect: 148 / 210, textAreas });
+const textH = (t: TextElement) => t.text.split('\n').length * t.font.size_pt * 0.3528 * 1.25;
+
+test('each part into its own area: the head in the title area, the body in its column, the signature below', () => {
+  const out = composeTemplate({ background: partBg(partAreas(0.5)), wording: birthdayWording(), isDecor: () => false });
   assert.ok(!('error' in out));
+  assert.ok(validateDoc(out));
   const texts = out.layers.content.filter((e): e is TextElement => e.type === 'text');
-  // across the three areas (29.6 to 118.4mm wide): as wide as they are, 88.8 / 120 = 0.74 of its size, inside them
-  const head = texts.find((t) => t.field?.label === 'h1')!;
-  assert.equal(head.font.size_pt, 26.64);
-  for (const t of texts) assert.ok(t.x_mm >= 29.5 && t.x_mm + t.w_mm <= 118.5 && t.y_mm >= 52.5 && t.y_mm <= 161.7, `${t.field?.label} at ${t.x_mm},${t.y_mm}`);
-  // without parts the largest area alone takes it (the body's, 74mm wide): smaller, 74 / 120 of its size
-  const plain = composeTemplate({ background: { id: 'a-v', categoryId: 'c', name: 'v', file: 'v', width: 148, height: 210, createdAt: '', role: 'background', aspect: 148 / 210, textAreas: bg.textAreas.map(({ part: _p, ...f }) => f) }, wording: birthdayWording(), isDecor: () => false });
-  assert.ok(!('error' in plain));
-  assert.equal(plain.layers.content.find((e): e is TextElement => e.type === 'text' && e.field?.label === 'h1')!.font.size_pt, 22.2);
+  const by = (l: string) => texts.find((t) => t.field?.label === l)!;
+  // in mm on 148x210: title 52.5 to 73.5, body 77.7 to 140.7, closing 144.9 to 161.7
+  const inside = (t: TextElement, y0: number, y1: number) => assert.ok(t.y_mm >= y0 - 0.05 && t.y_mm + textH(t) <= y1 + 0.05, `${t.field?.label} at ${t.y_mm}..${t.y_mm + textH(t)}`);
+  inside(by('h1'), 52.5, 73.5);
+  inside(by('h2'), 52.5, 73.5);
+  inside(by('b1'), 77.7, 140.7);
+  inside(by('f1'), 144.9, 161.7);
+  // the two-line head shrinks the most (28.35mm tall into 21mm); the rest may come out larger, by 1.3 times at most, so
+  // the head stays clearly larger than the body
+  const ratio = by('h1').font.size_pt / by('b1').font.size_pt;
+  assert.ok(ratio >= 3.6 / 1.3 - 0.01 && ratio <= 3.6 + 0.01, String(ratio));
+  assert.ok(by('h1').font.size_pt > 26 && by('h1').font.size_pt < 27, String(by('h1').font.size_pt));
+  // each text knows its part from here on; the card keeps one area round all of it
+  assert.deepEqual(texts.map((t) => t.part), ['header', 'header', 'body', 'footer']);
+  assert.ok(out.layers.background.text_area && !out.layers.background.text_areas);
+  // a body column wide enough: the body keeps its own lines
+  assert.ok(!by('b1').soft_breaks);
+});
+
+test('a body column narrower than the body: it breaks onto more lines instead of shrinking', () => {
+  const out = composeTemplate({ background: partBg(partAreas(0.2)), wording: birthdayWording(), isDecor: () => false });
+  assert.ok(!('error' in out));
+  assert.ok(validateDoc(out));
+  const texts = out.layers.content.filter((e): e is TextElement => e.type === 'text');
+  const b1 = texts.find((t) => t.field?.label === 'b1')!;
+  const h1 = texts.find((t) => t.field?.label === 'h1')!;
+  // as large as beside the wide column: no smaller than the head's shrink lets it
+  assert.ok(h1.font.size_pt / b1.font.size_pt <= 3.6 / 1.3 + 0.01, String(h1.font.size_pt / b1.font.size_pt));
+  // in the column's width (29.6mm), on more lines than its two
+  assert.deepEqual([b1.x_mm, b1.w_mm], [59.2, 29.6]);
+  assert.ok(b1.soft_breaks && b1.text.split('\n').length > 2, b1.text);
+  // the fit score says the same as the layout
+  assert.equal(fitScore(emptyDoc(148, 210), birthdayWording(), partBg(partAreas(0.2))), Math.round((h1.font.size_pt / 36) * 100) / 100);
+  // onto a background with a wide body area the breaks it was given come out again
+  const wide = fitWording(out, partBg(partAreas(0.2)), partBg(partAreas(0.6)), () => false);
+  const b2 = wide.layers.content.find((e): e is TextElement => e.type === 'text' && e.field?.label === 'b1')!;
+  assert.ok(!b2.soft_breaks && !b2.text.includes('\n'), b2.text);
+  // onto a background without parts the wording moves as one again
+  const plain = fitWording(out, partBg(partAreas(0.2)), partBg([{ x: 0.1, y: 0.2, w: 0.8, h: 0.6 }]), () => false);
+  assert.ok(plain.layers.content.every((e) => e.type !== 'text' || (e.x_mm >= 14.7 && e.x_mm + e.w_mm <= 133.3)));
 });
 
 test("a wording's shape comes from its texts: a wide head and signature over a narrower body", () => {

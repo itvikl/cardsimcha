@@ -233,6 +233,10 @@ function textExtras(e: Record<string, unknown>) {
     if (!isNum(e.design_size, 4, 400)) return null;
     out.design_size = e.design_size;
   }
+  if (e.soft_breaks !== undefined) {
+    if (!isBool(e.soft_breaks)) return null;
+    if (e.soft_breaks) out.soft_breaks = true;
+  }
   return out;
 }
 

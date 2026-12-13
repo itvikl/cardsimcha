@@ -123,6 +123,8 @@ export type TextElement = Base & {
   design_color?: string;
   /** the size the designer gave it, in pt; a customer's longer words shrink it from here to fit (fitText.ts) */
   design_size?: number;
+  /** its line breaks were put in to fit a narrow text area (wordingFit.ts), not by the designer: a wider area takes them out */
+  soft_breaks?: boolean;
 };
 
 export type ImageElement = Base & {

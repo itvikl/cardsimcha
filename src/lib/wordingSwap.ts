@@ -1,5 +1,5 @@
 import type { CanvasDoc, CanvasElement, TextElement, WordingPart } from './types';
-import { cardAreas, fitWording, toFracs, unionBox, type BackgroundInfo, type Box } from './wordingFit';
+import { areasOn, cardAreas, fitWording, toFracs, unionBox, type Area, type BackgroundInfo, type Box } from './wordingFit';
 import { uid } from './uid';
 import { PART_NAMES, partsOf, type TextColors } from './wordingParts';
 
@@ -50,7 +50,13 @@ export function swapWording(
   const sy = doc.page.height_mm / wording.page.height_mm;
   const own = wording.areas?.length ? wording.areas : [wording.area];
   const onCard = cardAreas(doc, opts.background ?? undefined);
-  const target: Box[] = onCard.length ? onCard : own.map((a) => ({ x_mm: a.x_mm * sx, y_mm: a.y_mm * sy, w_mm: a.w_mm * sx, h_mm: a.h_mm * sy }));
+  // a background with areas for each part takes each part into its own (wordingFit.ts)
+  const labelled = areasOn(opts.background ?? undefined, doc.page);
+  const target: Area[] = labelled.some((a) => a.part)
+    ? labelled
+    : onCard.length
+      ? onCard
+      : own.map((a) => ({ x_mm: a.x_mm * sx, y_mm: a.y_mm * sy, w_mm: a.w_mm * sx, h_mm: a.h_mm * sy }));
   // moved and recoloured as a background swap does it: from the wording's areas into the card's, for the card's background
   const staged: CanvasDoc = {
     schema_version: 2,

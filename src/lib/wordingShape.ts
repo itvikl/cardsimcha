@@ -1,5 +1,5 @@
 import type { CanvasDoc, CanvasElement, TextElement, WordingPart } from './types';
-import { cardAreas, unionBox, wordingScale, type Area, type BackgroundInfo, type Box } from './wordingFit';
+import { areasOn, cardAreas, partScale, unionBox, wordingScale, type Area, type BackgroundInfo, type Box } from './wordingFit';
 import { partsOf } from './wordingParts';
 
 /**
@@ -112,7 +112,7 @@ export function labelAreas(areas: Box[], texts: TextElement[]): Area[] {
 }
 
 /** what a wording brings, for fitting it */
-export type FitSource = { page: { width_mm: number; height_mm: number }; area: Box; areas?: Box[] | null };
+export type FitSource = { page: { width_mm: number; height_mm: number }; area: Box; areas?: Box[] | null; elements?: CanvasElement[] };
 
 /**
  * How well a wording fits a card with this background: the size it comes out at, against the size its designer gave
@@ -120,13 +120,19 @@ export type FitSource = { page: { width_mm: number; height_mm: number }; area: B
  * the wording keeps its own place, and fits as designed.
  */
 export function fitScore(doc: CanvasDoc, wording: FitSource, background: BackgroundInfo | null | undefined): number {
+  // the size it would have on a page of the card's size, set as designed
+  const natural = Math.min(doc.page.width_mm / wording.page.width_mm, doc.page.height_mm / wording.page.height_mm);
+  // a background with areas for each part: each part goes into its own, the body rewrapped
+  const labelled = areasOn(background, doc.page);
+  if (wording.elements && labelled.some((a) => a.part)) {
+    const s = partScale(wording.elements, labelled);
+    if (s !== null) return Math.min(1, round2(s / natural));
+  }
   const own = wording.areas?.length ? wording.areas : [wording.area];
   const target = cardAreas(doc, background ?? undefined);
   if (!target.length) return 1;
   const s = wordingScale(own, target);
   if (s === null) return 1;
-  // the size it would have on a page of the card's size, set as designed
-  const natural = Math.min(doc.page.width_mm / wording.page.width_mm, doc.page.height_mm / wording.page.height_mm);
   return Math.min(1, round2(s / natural));
 }
 
