@@ -22,24 +22,42 @@ const measure = () => (measurer ??= typeof document === 'undefined' ? null : doc
 /** a CSS/canvas font string for a text at `sizePx` */
 export const fontCss = (e: Pick<TextElement, 'font'>, sizePx: number) => `${e.font.weight} ${sizePx}px "${e.font.family}"`;
 
-/** the size a text is drawn at, in pt: its own, or smaller when it shrinks so each line fits the box on one line */
+/** a line wrapped onto several needs a little more than its share of the width: words don't break evenly */
+const WRAP_SLACK = 1.15;
+
+/**
+ * The size a text is drawn at, in pt: its own, or smaller when it shrinks to fit its box. A text that would shrink a
+ * lot on one line (a long name typed into a short field) wraps onto two or three lines instead, at the size where they
+ * take no more height than the design gave it, whichever is larger: so it stays inside its box and still reads.
+ */
 export function fittedSize(e: TextElement, px: number): number {
   if (e.fit !== 'shrink') return e.font.size_pt;
   const ctx = measure();
   if (!ctx) return e.font.size_pt;
-  const lines = e.text.split('\n');
+  const paras = e.text.split('\n');
   // a little short of the box: shrunk to its exact width, rounding and the outline made Konva wrap the line anyway
   const box = e.w_mm * px * 0.97;
-  let size = e.font.size_pt;
-  // width grows with the size, so two rounds land close enough; letter spacing doesn't scale, hence the third
-  for (let round = 0; round < 3; round++) {
-    ctx.font = fontCss(e, size * PT_TO_MM * px);
-    const spacing = (e.font.letter_spacing ?? 0) * PT_TO_MM * px;
-    const widest = Math.max(...lines.map((l) => ctx.measureText(l).width + spacing * [...l].length));
-    if (widest <= box) break;
-    size = Math.max(4, (size * box) / widest);
-  }
-  return size;
+  const base = e.font.size_pt;
+  /** the size at which each paragraph, cut into `k` lines, fits the box */
+  const fitFor = (k: number) => {
+    let size = base;
+    // width grows with the size, so two rounds land close enough; letter spacing doesn't scale, hence the third
+    for (let round = 0; round < 3; round++) {
+      ctx.font = fontCss(e, size * PT_TO_MM * px);
+      const spacing = (e.font.letter_spacing ?? 0) * PT_TO_MM * px;
+      const widest = Math.max(...paras.map((l) => ctx.measureText(l).width + spacing * [...l].length)) * (k > 1 ? WRAP_SLACK / k : 1);
+      if (widest <= box) break;
+      size = (size * box) / widest;
+    }
+    return size;
+  };
+  const one = fitFor(1);
+  if (one >= base * 0.7) return Math.max(4, one);
+  // k lines in the height of one: each at most 1/k of the designed size; a single word can't be cut, so only texts with spaces wrap
+  let best = one;
+  if (paras.some((p) => p.trim().includes(' ')))
+    for (const k of [2, 3]) best = Math.max(best, Math.min(base / k, fitFor(k)));
+  return Math.max(4, best);
 }
 
 /** A text's Konva settings beyond its place, width and words. */
