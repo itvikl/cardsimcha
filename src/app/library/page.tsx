@@ -10,6 +10,7 @@ import { PlaceChips, PlacePicker, sameIds, useTreeData } from '@/components/Plac
 import { STAGE_FOLDER } from '@/lib/stage';
 import { WordingPage } from '@/components/WordingPage';
 import { TextAreasEditor } from '@/components/TextAreasEditor';
+import { ComposeTemplate } from '@/components/ComposeTemplate';
 import { DARK_TEXT, LIGHT_TEXT } from '@/lib/wordingFit';
 import { PART_NAMES } from '@/lib/wordingParts';
 import type { WordingPart } from '@/lib/types';
@@ -101,6 +102,13 @@ function Library() {
   /** what the tree picker is open for */
   /** the background whose text areas are being drawn */
   const [areasFor, setAreasFor] = useState<ImageAsset | null>(null);
+  /** a new template being put together (from this background, or from none yet) */
+  const [composing, setComposing] = useState<{ background: ImageAsset | null; places?: string[] } | null>(null);
+  // opened from the templates page's "תבנית חדשה": straight into a new template (on the place it was opened in)
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('compose')) setComposing({ background: null, places: q.get('place') ? [q.get('place')!] : undefined });
+  }, []);
   const [placing, setPlacing] = useState<{ kind: 'image'; items: ImageAsset[] } | { kind: 'wording'; items: Wording[] } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const { data: tree } = useTreeData();
@@ -276,6 +284,11 @@ function Library() {
             {img.textAreas?.length ? 'עריכת אזורי הטקסט' : 'סימון אזורי טקסט'}
           </button>
         )}
+        {img.role === 'background' && (
+          <button type="button" className="btn small primary" onClick={() => setComposing({ background: img })}>
+            תבנית מהרקע הזה
+          </button>
+        )}
         {img.role === 'background' && <TextColorsEditor img={img} onSave={(textColors) => act(() => api(`/api/images/${img.id}`, json('PATCH', { textColors })))} />}
         {tree && <PlaceChips nodes={tree.nodes} ids={placesOf(img)} />}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -403,6 +416,9 @@ function Library() {
           </label>
         )}
         <span className="spacer" />
+        <button className="btn" onClick={() => setComposing({ background: null })} disabled={!loaded}>
+          תבנית חדשה
+        </button>
         {role && (
           <>
             <button className="btn primary" onClick={() => fileInput.current?.click()} disabled={!tree || uploading > 0}>
@@ -478,6 +494,10 @@ function Library() {
             await load();
           }}
         />
+      )}
+
+      {composing && (
+        <ComposeTemplate images={images} wordings={wordings} tree={tree ?? null} nodes={nodes} assetPlaces={places} background={composing.background} places={composing.places} onClose={() => setComposing(null)} />
       )}
 
       {tree && placing && (

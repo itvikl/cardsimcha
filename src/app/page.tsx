@@ -367,6 +367,11 @@ function AdminHome() {
 
   /** a new template starts where the admin stands in the tree */
   function openNew() {
+    // a template for the שמחה door is put together from the library (a background, a wording and stickers)
+    if (!business) {
+      router.push(`/library?compose=1${view === 'node' ? `&place=${here!.id}` : ''}`);
+      return;
+    }
     setNewPlaces(view === 'node' ? [here!.id] : []);
     setNewLabel(null);
     setName('');

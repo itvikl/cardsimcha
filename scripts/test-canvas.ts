@@ -10,6 +10,7 @@ import type { CanvasDoc, ImageElement, ShapeElement, TextElement } from '../src/
 import { DARK_TEXT, fitWording, readableColor } from '../src/lib/wordingFit';
 import { partsOf, swapWording, wordingParts, type WordingSource } from '../src/lib/wordingSwap';
 import { colorsOfTexts } from '../src/lib/wordingParts';
+import { composeTemplate } from '../src/lib/composeTemplate';
 
 let n = 0;
 function test(name: string, fn: () => void) {
@@ -631,6 +632,34 @@ test('wording swap: the new wording brings its shaded panel, and the old one goe
   // one part leaves the panels
   const part = swapWording(card, w, { part: 'header', isDecor: decorToo });
   assert.ok(!('error' in part) && findElement(part, 'oldpanel'));
+});
+
+test("a template from the library: the wording in the background's area and colours, stickers along the bottom", () => {
+  const bg = {
+    id: 'a-violin', categoryId: 'c-bg', name: 'כינור', file: 'v.jpg', width: 1130, height: 1600, createdAt: '', role: 'background' as const,
+    aspect: 210 / 297, textAreas: [{ x: 0.2, y: 0.3, w: 0.6, h: 0.3 }], textColors: { header: '#8A6A40', body: '#4A4036', footer: '#8A6A40' },
+  };
+  const sticker = { id: 'a-star', categoryId: 'c-st', name: 'כוכב', file: 's.png', width: 200, height: 100, createdAt: '', role: 'sticker' as const };
+  const out = composeTemplate({ background: bg, wording: { ...libraryWording(), aspect: 210 / 297 }, stickers: [sticker], isDecor: decorToo });
+  assert.ok(!('error' in out));
+  assert.ok(validateDoc(out));
+  assert.deepEqual(out.page, { width_mm: 210, height_mm: 297 });
+  assert.equal(out.layers.background.image?.asset_id, 'a-violin');
+  assert.equal(out.layers.background.swap_collection_id, 'tree');
+  const texts = out.layers.content.filter((e): e is TextElement => e.type === 'text');
+  assert.equal(texts.length, 3);
+  // inside the area: 42 to 168 across, from 89.1 down
+  for (const t of texts) assert.ok(t.x_mm >= 41.9 && t.x_mm + t.w_mm <= 168.1 && t.y_mm >= 89, `${t.id} at ${t.x_mm},${t.y_mm}`);
+  for (const t of texts) assert.ok(['#8A6A40', '#4A4036'].includes(t.font.color), t.font.color);
+  // the decoration comes with the wording; the sticker sits at the bottom, centred, its own shape
+  assert.ok(out.layers.content.some((e) => e.type === 'image' && e.asset_id === 'a-dec2'));
+  const st = out.layers.content.find((e): e is ImageElement => e.type === 'image' && e.asset_id === 'a-star')!;
+  assert.ok(st && st.locks.transform && st.locks.delete && !st.locks.content);
+  assert.equal(Math.round(st.w_mm / st.h_mm), 2);
+  assert.ok(Math.abs(st.y_mm + st.h_mm - 289) < 0.1 && Math.abs(st.x_mm + st.w_mm / 2 - 105) < 0.1);
+  // a wording of another shape doesn't go on it
+  const square = composeTemplate({ background: bg, wording: { ...libraryWording(), page: { width_mm: 200, height_mm: 200 }, aspect: 1 }, isDecor: decorToo });
+  assert.ok('error' in square);
 });
 
 console.log(`\n${n} passed`);
